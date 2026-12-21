@@ -361,7 +361,7 @@ export class PlatformService {
       // 🔹 STEP 0: Setup Database & User
       // ===============================
       await this.provisioningAdminService.createAdminConnection();
-      const dbName = `snd_t_${tenant.code}`;
+      const dbName = `pos_t_${tenant.code}`;
 
 
       await this.provisioningAdminService.createDatabaseIfNotExists(dbName);
@@ -372,7 +372,7 @@ export class PlatformService {
         message: 'Provison Tenant DB created',
       });
       
-      const dbUser = `snd_u_${tenant.code}`;
+      const dbUser = `pos_u_${tenant.code}`;
       const existingConfig = await this.dbConfigRepo.findOne({
         where: { tenant: { id: tenant.id } },
       });
