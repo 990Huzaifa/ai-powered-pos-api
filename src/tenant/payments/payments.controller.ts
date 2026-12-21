@@ -1,0 +1,60 @@
+import {
+    Body,
+    Controller,
+    Get,
+    Param,
+    ParseUUIDPipe,
+    Post,
+    Query,
+    UseGuards,
+} from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import { RequirePermissions } from 'src/auth/require-permission.decorator';
+import {
+    CurrentBranch,
+    CurrentBranchAccess,
+} from 'src/common/tenant/current-branch.decorator';
+import { TenantConnection } from 'src/common/tenant/tenant-connection.decorator';
+import { Branch } from 'src/tenant-db/entities/branch.entity';
+import type { BranchAccess } from '../branches/branch-access';
+import { TENANT_GUARDS } from '../tenant-guards';
+import { CreateRefundDto, PaymentQueryDto } from './dto/payments.dto';
+import { PaymentsService } from './payments.service';
+
+@Controller('tenant/payments')
+@UseGuards(...TENANT_GUARDS)
+export class PaymentsController {
+    constructor(private readonly service: PaymentsService) {}
+
+    @Get()
+    @RequirePermissions('PAYMENT_READ')
+    list(
+        @TenantConnection() db: DataSource,
+        @Query() q: PaymentQueryDto,
+        @CurrentBranch(true) branch: Branch | undefined,
+        @CurrentBranchAccess() access: BranchAccess,
+    ) {
+        return this.service.list(db, q, { branch, access });
+    }
+
+    @Get(':id')
+    @RequirePermissions('PAYMENT_READ')
+    get(
+        @TenantConnection() db: DataSource,
+        @Param('id', ParseUUIDPipe) id: string,
+        @CurrentBranchAccess() access: BranchAccess,
+    ) {
+        return this.service.get(db, id, access);
+    }
+
+    @Post(':id/refunds')
+    @RequirePermissions('PAYMENT_REFUND')
+    createRefund(
+        @TenantConnection() db: DataSource,
+        @Param('id', ParseUUIDPipe) id: string,
+        @Body() dto: CreateRefundDto,
+        @CurrentBranchAccess() access: BranchAccess,
+    ) {
+        return this.service.createRefund(db, id, dto, access);
+    }
+}
