@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { IndustryType, Tenant, TenantStatus } from '../master-db/entities/tenant.entity';
 import { Repository } from 'typeorm';
 import { CreateTenantDto } from './dto/create-tenant.dto';
+import { UpdateTenantDto } from './dto/update-tenant.dto';
 import { TenantProvisioningJob } from 'src/master-db/entities/tenant-provisioning-job.entity';
 import { TenantProvisioningLog } from 'src/master-db/entities/tenant-provisioning-log.entity';
 import { TenantSettings } from 'src/master-db/entities/tenant-settings.entity';
@@ -192,6 +193,25 @@ export class PlatformService {
       throw new NotFoundException('Tenant not found');
     }
     await this.recordAction('TENANT_GET', 'Tenant fetched', user.id, ActivityLogActorType.PLATFORM_USER, { tenantId });
+    return tenant;
+  }
+
+  async updateTenant(tenantId: string, dto: UpdateTenantDto, user: any) {
+    const tenant = await this.tenantRepo.findOne({ where: { id: tenantId } });
+    if (!tenant) {
+      throw new NotFoundException('Tenant not found');
+    }
+
+    tenant.industryType = dto.industryType;
+    await this.tenantRepo.save(tenant);
+    await this.recordAction(
+      'TENANT_UPDATE',
+      'Tenant industry updated',
+      user.id,
+      ActivityLogActorType.PLATFORM_USER,
+      { tenantId, industryType: dto.industryType },
+    );
+
     return tenant;
   }
 

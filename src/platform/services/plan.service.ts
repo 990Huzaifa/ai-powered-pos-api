@@ -130,26 +130,35 @@ export class PlanService {
         const { plan_limits, ...planFields } = updatePlanDto;
 
         // Save plan + replace limits atomically.
-        await this.planRepo.manager.transaction(async (manager) => {
-            Object.assign(plan, planFields);
-            await manager.save(Plan, plan);
+        try {
+            await this.planRepo.manager.transaction(async (manager) => {
+                Object.assign(plan, planFields);
+                await manager.save(Plan, plan);
 
-            // Replace limits by plan ID to avoid stale relation state issues.
-            if (Array.isArray(plan_limits)) {
-                await manager.delete(PlanLimit, { plan: { id: plan.id } });
+                // Replace limits by plan ID to avoid stale relation state issues.
+                if (Array.isArray(plan_limits)) {
+                    await manager.delete(PlanLimit, { plan: { id: plan.id } });
 
-                if (plan_limits.length) {
-                    const limits = plan_limits.map((limit) =>
-                        manager.create(PlanLimit, {
-                            plan: { id: plan.id } as Plan,
-                            limitKey: limit.limitKey,
-                            limitValue: limit.limitValue,
-                        }),
-                    );
-                    await manager.save(PlanLimit, limits);
+                    if (plan_limits.length) {
+                        const limits = plan_limits.map((limit) =>
+                            manager.create(PlanLimit, {
+                                plan: { id: plan.id } as Plan,
+                                limitKey: limit.limitKey,
+                                limitValue: limit.limitValue,
+                            }),
+                        );
+                        await manager.save(PlanLimit, limits);
+                    }
                 }
+            });
+        } catch (error: any) {
+            if (error?.code === '22P02') {
+                throw new BadRequestException(
+                    'Plan limit key is not available in the database. Run latest master migrations.',
+                );
             }
-        });
+            throw error;
+        }
 
         plan.plan_limits = await this.planLimitRepo.find({
             where: { plan: { id: plan.id } },

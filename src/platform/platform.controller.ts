@@ -14,6 +14,7 @@ import { FileUploadService } from './services/file-upload.service';
 import { CurrentPlatformUser } from 'src/auth/current-platform-user.decorator';
 import { Req } from '@nestjs/common';
 import { UpdateTenantGeoPolicyDto } from './dto/update-tenant-geo-policy.dto';
+import { UpdateTenantDto } from './dto/update-tenant.dto';
 
 @Controller('platform/tenant')
 export class PlatformController {
@@ -89,6 +90,13 @@ export class PlatformController {
   @Get(':id')
   async getTenant(@Param('id') id: string, @Req() req: any) {
     return this.platformService.getTenant(id, req.user);
+  }
+
+  @RequirePermissions('TENANT_UPDATE')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @Put(':id')
+  async updateTenant(@Param('id') id: string, @Body() dto: UpdateTenantDto, @Req() req: any) {
+    return this.platformService.updateTenant(id, dto, req.user);
   }
 
   @UseGuards(JwtAuthGuard)
