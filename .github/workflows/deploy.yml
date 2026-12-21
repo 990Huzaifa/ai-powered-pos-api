@@ -1,0 +1,62 @@
+name: Deploy AI Powered POS Backend API
+
+on:
+  push:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+concurrency:
+  group: AI-Powered-POS-Backend-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Install SSH Password Tool
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y sshpass
+
+      - name: Deploy to DigitalOcean VPS
+        env:
+          SSHPASS: ${{ secrets.VPS_PASSWORD }}
+        run: |
+          sshpass -e ssh \
+            -o StrictHostKeyChecking=accept-new \
+            ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} << 'EOF'
+
+            set -e
+
+            echo "=============================="
+            echo "AI Powered POS Backend API Deployment APP_DIR_STAGE APP_DIR "
+            echo "=============================="
+
+            cd "${{ secrets.APP_DIR }}"
+
+            echo "Current directory:"
+            pwd
+
+            echo "Pulling latest code..."
+            git pull origin main
+
+            #echo "Installing dependencies..."
+            #npm ci
+
+            echo "Building NestJS..."
+            NODE_OPTIONS="--max-old-space-size=1024" npm run build
+
+            echo "Running migrations..."
+            npm run migration:run
+
+            echo "Restarting PM2..."
+            #pm2 restart api-ai-powered-pos --update-env
+
+            echo "=============================="
+            echo "Deployment Successful ✅"
+            echo "=============================="
+
+          EOF

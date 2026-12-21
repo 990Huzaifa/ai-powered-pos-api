@@ -18,9 +18,13 @@
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
+    "typeorm:master": "ts-node -r tsconfig-paths/register ./node_modules/typeorm/cli.js -d typeorm.master.config.ts",
     "typeorm:tenant": "ts-node -r tsconfig-paths/register ./node_modules/typeorm/cli.js -d typeorm.tenant.config.ts",
+    "migration:master:generate": "npm run typeorm:master -- migration:generate",
+    "migration:master:run": "npm run typeorm:master -- migration:run",
     "migration:tenant:generate": "npm run typeorm:tenant -- migration:generate",
-    "migration:tenant:run": "npm run typeorm:tenant -- migration:run"
+    "migration:tenant:run": "npm run typeorm:tenant -- migration:run",
+    "migration:run": "node dist/src/scripts/run-migrations.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1193.0",
