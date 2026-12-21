@@ -9,7 +9,7 @@ export async function seedPlatformAdminUser(dataSource: DataSource) {
 
     console.log('🌱 Seeding platform admin user...');
 
-    const email = 'admin@snd.com';
+    const email = 'admin@pos.com';
 
     let user = await userRepo.findOne({
         where: { email },
@@ -27,7 +27,7 @@ export async function seedPlatformAdminUser(dataSource: DataSource) {
     if (!user) {
         user = userRepo.create({
             email,
-            fullName: 'SND Super Admin',
+            fullName: 'POS Admin',
             passwordHash: await bcrypt.hash('demo9090', 10),
             role: superAdminRole,
         });
