@@ -53,7 +53,7 @@ jobs:
             #npm run migration:run
 
             echo "Seeding master data..."
-            npm run seed:master
+            #npm run seed:master
 
             echo "Restarting PM2..."
             pm2 restart api-ai-powered-pos --update-env

@@ -1,3 +1,4 @@
+import { Transform } from 'class-transformer';
 import { IsEmail, IsNotEmpty, IsOptional, IsString, IsUUID } from 'class-validator';
 
 export class TenantSigninDto {
@@ -8,9 +9,10 @@ export class TenantSigninDto {
     @IsNotEmpty()
     password: string;
 
+    @Transform(({ value }) => (typeof value === 'string' && value.trim() === '' ? undefined : value))
+    @IsOptional()
     @IsString()
-    @IsNotEmpty()
-    tenantCode: string;
+    tenantCode?: string;
 
     @IsOptional()
     @IsUUID()

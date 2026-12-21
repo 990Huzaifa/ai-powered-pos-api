@@ -48,12 +48,21 @@ export class TenantAuthService {
     async signin(
         email: string,
         password: string,
-        tenantCode: string,
+        tenantCode?: string,
         branchId?: string,
+        subdomain?: string | null,
     ) {
-        const tenant = await this.tenantRepo.findOne({
-            where: { code: tenantCode, isActive: true },
-        });
+        const code = tenantCode?.trim();
+        const tenantName = subdomain?.trim().toLowerCase();
+        const tenant = code
+            ? await this.tenantRepo.findOne({
+                  where: { code, isActive: true },
+              })
+            : tenantName
+              ? await this.tenantRepo.findOne({
+                    where: { name: tenantName, isActive: true },
+                })
+              : null;
         if (!tenant) throw new UnauthorizedException('Invalid credentials');
         if (tenant.status !== TenantStatus.PROVISIONED) {
             throw new ForbiddenException('Tenant is not available');
