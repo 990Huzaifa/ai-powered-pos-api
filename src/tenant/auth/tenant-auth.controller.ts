@@ -36,17 +36,8 @@ export class TenantAuthController {
     private subdomainFromRequest(req: Request): string | null {
         const originHost = this.hostnameFromUrl(req.headers.origin);
         const refererHost = this.hostnameFromUrl(req.headers.referer);
-        const requestHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
-            .split(',')[0]
-            .trim()
-            .split(':')[0]
-            .toLowerCase();
 
-        return (
-            this.extractTenantName(originHost) ||
-            this.extractTenantName(refererHost) ||
-            this.extractTenantName(requestHost)
-        );
+        return this.extractTenantName(originHost) || this.extractTenantName(refererHost);
     }
 
     private hostnameFromUrl(value?: string | string[]): string | null {
@@ -62,27 +53,47 @@ export class TenantAuthController {
     private extractTenantName(host?: string | null): string | null {
         if (!host) return null;
 
-        if (host.endsWith('.localhost')) {
-            return this.cleanSubdomain(host.split('.')[0]);
+        const hostname = host.split(':')[0].toLowerCase();
+        if (!hostname || hostname === 'localhost' || hostname === '127.0.0.1') {
+            return null;
+        }
+
+        if (hostname.endsWith('.localhost')) {
+            return this.cleanSubdomain(hostname.split('.')[0]);
         }
 
         const domain = (process.env.DOMAIN || '').toLowerCase();
-        if (domain && host.endsWith(`.${domain}`)) {
-            const sub = host.slice(0, -(domain.length + 1));
+        if (domain && hostname.endsWith(`.${domain}`)) {
+            const sub = hostname.slice(0, -(domain.length + 1));
             return this.cleanSubdomain(sub.split('.')[0]);
         }
 
-        const parts = host.split('.');
-        if (parts.length >= 4) {
+        const rootDomain = this.rootDomain(domain);
+        if (rootDomain && hostname.endsWith(`.${rootDomain}`)) {
+            const sub = hostname.slice(0, -(rootDomain.length + 1));
+            return this.cleanSubdomain(sub.split('.')[0]);
+        }
+
+        const parts = hostname.split('.');
+        if (parts.length >= 3) {
             return this.cleanSubdomain(parts[0]);
         }
 
         return null;
     }
 
+    private rootDomain(domain: string): string | null {
+        const parts = domain.split('.').filter(Boolean);
+        if (parts.length < 2) return null;
+        return parts.slice(-2).join('.');
+    }
+
     private cleanSubdomain(value?: string | null): string | null {
         const sub = (value || '').trim().toLowerCase();
-        if (!sub || ['www', 'platform', 'api', 'pos', 'pos-api'].includes(sub)) {
+        if (
+            !sub ||
+            ['www', 'platform', 'api', 'pos', 'pos-api', 'pos-platform', 'app'].includes(sub)
+        ) {
             return null;
         }
         return sub;
