@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Tenant, TenantStatus } from '../master-db/entities/tenant.entity';
+import { IndustryType, Tenant, TenantStatus } from '../master-db/entities/tenant.entity';
 import { Repository } from 'typeorm';
 import { CreateTenantDto } from './dto/create-tenant.dto';
 import { TenantProvisioningJob } from 'src/master-db/entities/tenant-provisioning-job.entity';
@@ -220,7 +220,7 @@ export class PlatformService {
         email: dto.email,
         code: code,
         status: TenantStatus.REGISTERED,
-        industryType: dto.industryType
+        industryType: dto.industryType ?? IndustryType.BRAND
       }),
     );
 

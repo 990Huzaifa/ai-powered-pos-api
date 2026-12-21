@@ -9,6 +9,8 @@ export enum LIMIT_KEY {
     SQL_AGENT_MONTHLY = 'SQL_AGENT_MONTHLY',
     WHATSAPP = 'WHATSAPP',
     DAILY_BACKUP = 'DAILY_BACKUP',
+    BRANCHES = 'BRANCHES',
+    BRAND = 'BRAND',
 }
 
 export enum BillingCycle {

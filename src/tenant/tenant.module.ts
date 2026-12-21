@@ -2,6 +2,9 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from '../auth/auth.module';
 import { CommonModule } from '../common/common.module';
+import { Addon } from '../master-db/entities/addon.entity';
+import { Plan, PlanLimit } from '../master-db/entities/plan.entity';
+import { Subscription, SubscriptionAddon } from '../master-db/entities/subscription.entity';
 import { Tenant } from '../master-db/entities/tenant.entity';
 import { TenantDbConfig } from '../master-db/entities/tenant-db-config.entity';
 import { TenantRuntimeModule } from '../tenant-db/tenant-runtime.module';
@@ -32,6 +35,8 @@ import { StaffController } from './staff/staff.controller';
 import { StaffService } from './staff/staff.service';
 import { WhatsappAccountsController } from './whatsapp/whatsapp-accounts.controller';
 import { WhatsappAccountsService } from './whatsapp/whatsapp-accounts.service';
+import { TenantLimitsController } from './limits/tenant-limits.controller';
+import { TenantLimitsService } from './limits/tenant-limits.service';
 
 @Module({
     imports: [
@@ -39,10 +44,19 @@ import { WhatsappAccountsService } from './whatsapp/whatsapp-accounts.service';
         CommonModule,
         TenantRuntimeModule,
         WhatsappModule,
-        TypeOrmModule.forFeature([Tenant, TenantDbConfig]),
+        TypeOrmModule.forFeature([
+            Tenant,
+            TenantDbConfig,
+            Plan,
+            PlanLimit,
+            Addon,
+            Subscription,
+            SubscriptionAddon,
+        ]),
     ],
     controllers: [
         TenantAuthController,
+        TenantLimitsController,
         TenantDashboardController,
         RestaurantsController,
         BranchesController,
@@ -58,6 +72,7 @@ import { WhatsappAccountsService } from './whatsapp/whatsapp-accounts.service';
     ],
     providers: [
         TenantAuthService,
+        TenantLimitsService,
         TenantDashboardService,
         RestaurantsService,
         BranchesService,

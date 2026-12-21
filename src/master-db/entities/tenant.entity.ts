@@ -20,13 +20,9 @@ export enum TenantStatus {
     SUSPENDED = 'SUSPENDED',
 }
 export enum IndustryType {
-    SOFTWARE = 'SOFTWARE',
-    RETAIL = 'RETAIL',
-    SERVICES = 'SERVICES',
     BRAND = 'BRAND',
-    MANUFACTURING = 'MANUFACTURING',
-    WHOLESALE = 'WHOLESALE',
-    OTHER = 'OTHER',
+    SALOON = 'SALOON',
+    CLINIC = 'CLINIC',
 }
 
 @Entity({ name: 'tenants' })
@@ -46,7 +42,7 @@ export class Tenant {
     @Column({
         type: 'enum',
         enum: IndustryType,
-        nullable: true,
+        default: IndustryType.BRAND,
     })
     industryType: IndustryType;
 
