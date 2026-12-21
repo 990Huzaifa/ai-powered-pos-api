@@ -240,7 +240,7 @@ export class PlatformService {
         email: dto.email,
         code: code,
         status: TenantStatus.REGISTERED,
-        industryType: dto.industryType ?? IndustryType.BRAND
+        industryType: dto.industryType ?? IndustryType.RESTAURANT
       }),
     );
 

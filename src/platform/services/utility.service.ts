@@ -54,7 +54,7 @@ export class UtilityService {
         // this should ideally come from a database or external API, but for simplicity, we'll hardcode it here
 
         return [
-            'BRAND',
+            'RESTAURANT',
             'SALOON',
             'CLINIC',
         ];

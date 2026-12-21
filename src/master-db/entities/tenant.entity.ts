@@ -20,7 +20,7 @@ export enum TenantStatus {
     SUSPENDED = 'SUSPENDED',
 }
 export enum IndustryType {
-    BRAND = 'BRAND',
+    RESTAURANT = 'RESTAURANT',
     SALOON = 'SALOON',
     CLINIC = 'CLINIC',
 }
@@ -42,7 +42,7 @@ export class Tenant {
     @Column({
         type: 'enum',
         enum: IndustryType,
-        default: IndustryType.BRAND,
+        default: IndustryType.RESTAURANT,
     })
     industryType: IndustryType;
 
