@@ -44,16 +44,19 @@ jobs:
             git pull origin main
 
             echo "Installing dependencies..."
-            npm ci
+            #npm ci
 
             echo "Building NestJS..."
             NODE_OPTIONS="--max-old-space-size=1024" npm run build
 
             echo "Running migrations..."
-            npm run migration:run
+            #npm run migration:run
+
+            echo "Seeding master data..."
+            npm run seed:master
 
             echo "Restarting PM2..."
-            #pm2 restart api-ai-powered-pos --update-env
+            pm2 restart api-ai-powered-pos --update-env
 
             echo "=============================="
             echo "Deployment Successful ✅"

@@ -24,7 +24,8 @@
     "migration:master:run": "npm run typeorm:master -- migration:run",
     "migration:tenant:generate": "npm run typeorm:tenant -- migration:generate",
     "migration:tenant:run": "npm run typeorm:tenant -- migration:run",
-    "migration:run": "node dist/src/scripts/run-migrations.js"
+    "migration:run": "node dist/src/scripts/run-migrations.js",
+    "seed:master": "node dist/src/scripts/run-master-seeders.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1193.0",
