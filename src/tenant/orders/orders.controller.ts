@@ -56,8 +56,8 @@ export class OrdersController {
         @CurrentBranch() branch: Branch,
         @CurrentBranchAccess() access: BranchAccess,
     ) {
-        const { userId } = req.user as { userId: string };
-        return this.service.createPos(db, dto, userId, branch, access);
+        const { userId, tenantId } = req.user as { userId: string; tenantId: string };
+        return this.service.createPos(db, dto, userId, branch, access, tenantId);
     }
 
     @Get(':id')

@@ -25,6 +25,8 @@ import { OrderItemModifier } from './order-item-modifier.entity';
 import { OrderItem } from './order-item.entity';
 import { OrderStatusHistory } from './order-status-history.entity';
 import { Order } from './order.entity';
+import { FbrInvoice } from './fbr-invoice.entity';
+import { FbrSettings } from './fbr-settings.entity';
 import { OutboxEvent } from './outbox-event.entity';
 import { PaymentEvent } from './payment-event.entity';
 import { Payment } from './payment.entity';
@@ -94,6 +96,8 @@ export const restaurantEntities = [
     Payment,
     PaymentEvent,
     Refund,
+    FbrSettings,
+    FbrInvoice,
     WebhookEvent,
     OutboxEvent,
 ];

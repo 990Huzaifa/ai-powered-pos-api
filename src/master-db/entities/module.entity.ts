@@ -23,6 +23,9 @@ export class Module {
     @Column({ default: true })
     isActive: boolean;
 
+    @Column({ default: true })
+    defaultEnabled: boolean;
+
     @CreateDateColumn()
     createdAt: Date;
 

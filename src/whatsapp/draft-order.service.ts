@@ -48,6 +48,7 @@ import {
     matchMenuUtterance,
 } from './menu-match';
 import { downloadFile } from './waha.client';
+import { FbrService } from '../fbr/fbr.service';
 import type { ReplyContext } from './whatsapp-ai.service';
 
 export type InboundLocation = {
@@ -92,12 +93,16 @@ export class DraftOrderService {
     constructor(
         private readonly s3: S3Service,
         private readonly salonInbox: SalonInboxService,
+        private readonly fbr: FbrService,
     ) {}
+
+    private tenantId: string | undefined;
 
     async recordAndBuildReply(
         dataSource: DataSource,
         account: WhatsappAccount,
         content: InboundContent,
+        tenantId?: string,
     ): Promise<{
         replyText: string;
         imageKeys: string[];
@@ -115,6 +120,7 @@ export class DraftOrderService {
             return this.salonInbox.recordAndBuildReply(dataSource, salonAccount, content);
         }
         const restaurantId = account.restaurant.id;
+        this.tenantId = tenantId;
         const replyDedupeKey = `whatsapp:reply:${content.providerMessageId}`;
 
         return dataSource.transaction(async (manager) => {
@@ -940,6 +946,7 @@ export class DraftOrderService {
                 deliveryFee: input.cart.deliveryFee || '0',
                 total: input.cart.total,
                 paymentMethod: input.paymentMethod,
+                tenderType: input.paymentMethod === PaymentMethod.ONLINE ? 'ONLINE' : 'CASH',
                 paymentStatus: PaymentStatus.UNPAID,
                 deliveryZone: input.cart.deliveryZone ?? null,
                 addressSnapshot: {
@@ -1346,9 +1353,31 @@ export class DraftOrderService {
         );
         cart.subtotal = subtotal.toString();
         cart.discount = '0';
-        cart.tax = '0';
         cart.deliveryFee = cart.deliveryFee || '0';
-        cart.total = (subtotal + BigInt(cart.deliveryFee)).toString();
+        let restaurantId = cart.restaurant?.id;
+        if (!restaurantId) {
+            const loaded = await carts.findOne({
+                where: { id: cart.id },
+                relations: ['restaurant'],
+            });
+            restaurantId = loaded?.restaurant?.id;
+        }
+        let tax = 0n;
+        if (restaurantId) {
+            const quoted = await this.fbr.applyOrderTax(carts.manager.connection, this.tenantId, {
+                restaurantId,
+                subtotal,
+                deliveryFee: BigInt(cart.deliveryFee || '0'),
+                paymentMethod: cart.paymentMethod,
+                tender: cart.paymentMethod === PaymentMethod.ONLINE ? 'ONLINE' : 'CASH',
+            });
+            tax = quoted.tax;
+            cart.tax = tax.toString();
+            cart.total = (quoted.total ?? subtotal + tax + BigInt(cart.deliveryFee)).toString();
+        } else {
+            cart.tax = '0';
+            cart.total = (subtotal + BigInt(cart.deliveryFee)).toString();
+        }
         cart.version += 1;
         await carts.save(cart);
     }

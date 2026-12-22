@@ -79,6 +79,30 @@ export class CreateMenuItemDto {
     imageKey?: string;
 
     @IsOptional()
+    @IsString()
+    hsCode?: string;
+
+    @IsOptional()
+    @IsString()
+    uom?: string;
+
+    @IsOptional()
+    @IsString()
+    saleType?: string;
+
+    @IsOptional()
+    @IsString()
+    taxRate?: string;
+
+    @IsOptional()
+    @IsString()
+    sroScheduleNo?: string;
+
+    @IsOptional()
+    @IsString()
+    sroItemSerialNo?: string;
+
+    @IsOptional()
     @IsBoolean()
     active?: boolean;
 

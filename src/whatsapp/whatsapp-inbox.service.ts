@@ -363,6 +363,7 @@ export class WhatsappInboxService {
                 displayName: sender.pushName || job.displayName,
                 location,
             },
+            resolved.tenantId,
         );
         void this.realtime.notifyByProviderId(
             resolved.tenantId,

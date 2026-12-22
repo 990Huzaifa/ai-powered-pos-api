@@ -117,6 +117,14 @@ export class CreatePosOrderDto {
     paymentMethod: PosPaymentChoice;
 
     @IsOptional()
+    @IsString()
+    tenderType?: string;
+
+    @IsOptional()
+    @IsString()
+    buyerNtnCnic?: string;
+
+    @IsOptional()
     @IsEnum(OrderFulfillmentType)
     fulfillmentType?: OrderFulfillmentType;
 

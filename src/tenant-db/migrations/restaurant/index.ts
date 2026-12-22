@@ -12,6 +12,7 @@ import { CartDealLines1797611000013 } from './1797611000013-CartDealLines';
 import { OrderDeletePermission1797612000014 } from './1797612000014-OrderDeletePermission';
 import { TenantRiders1797613000015 } from './1797613000015-TenantRiders';
 import { BranchBankPaymentProof1797614000016 } from './1797614000016-BranchBankPaymentProof';
+import { FbrSalesTax1797615000017 } from './1797615000017-FbrSalesTax';
 import { WhatsappOnePerBranch1797609000011 } from './1797609000011-WhatsappOnePerBranch';
 
 export const restaurantMigrations = [
@@ -30,4 +31,5 @@ export const restaurantMigrations = [
     OrderDeletePermission1797612000014,
     TenantRiders1797613000015,
     BranchBankPaymentProof1797614000016,
+    FbrSalesTax1797615000017,
 ];

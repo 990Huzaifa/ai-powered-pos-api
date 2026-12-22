@@ -109,6 +109,9 @@ export class Order {
     })
     paymentMethod: PaymentMethod;
 
+    @Column({ type: 'varchar', length: 16, nullable: true })
+    tenderType: string | null;
+
     @Column({
         type: 'enum',
         enum: PaymentStatus,

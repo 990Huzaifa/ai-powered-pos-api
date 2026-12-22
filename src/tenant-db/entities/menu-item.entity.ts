@@ -34,6 +34,24 @@ export class MenuItem {
     @Column({ type: 'varchar', nullable: true })
     sku: string | null;
 
+    @Column({ type: 'varchar', nullable: true })
+    hsCode: string | null;
+
+    @Column({ type: 'varchar', nullable: true })
+    uom: string | null;
+
+    @Column({ type: 'varchar', nullable: true })
+    saleType: string | null;
+
+    @Column({ type: 'varchar', nullable: true })
+    taxRate: string | null;
+
+    @Column({ type: 'varchar', nullable: true })
+    sroScheduleNo: string | null;
+
+    @Column({ type: 'varchar', nullable: true })
+    sroItemSerialNo: string | null;
+
     @Column()
     name: string;
 

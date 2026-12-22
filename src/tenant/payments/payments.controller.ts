@@ -8,6 +8,7 @@ import {
     Patch,
     Post,
     Query,
+    Req,
     UseGuards,
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
@@ -78,7 +79,8 @@ export class PaymentsController {
         @Param('id', ParseUUIDPipe) id: string,
         @Body() dto: CreateRefundDto,
         @CurrentBranchAccess() access: BranchAccess,
+        @Req() req: { user?: { tenantId?: string } },
     ) {
-        return this.service.createRefund(db, id, dto, access);
+        return this.service.createRefund(db, id, dto, access, req.user?.tenantId);
     }
 }

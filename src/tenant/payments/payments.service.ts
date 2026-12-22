@@ -16,10 +16,14 @@ import {
     scopeBranchIds,
 } from '../branches/branch-access';
 import { CreateRefundDto, PaymentQueryDto } from './dto/payments.dto';
+import { FbrService } from 'src/fbr/fbr.service';
 
 @Injectable()
 export class PaymentsService {
-    constructor(private readonly s3: S3Service) {}
+    constructor(
+        private readonly s3: S3Service,
+        private readonly fbr: FbrService,
+    ) {}
 
     async list(db: DataSource, q: PaymentQueryDto, scope: BranchScope) {
         const where: FindOptionsWhere<Payment> = {};
@@ -66,6 +70,7 @@ export class PaymentsService {
         id: string,
         dto: CreateRefundDto,
         access: BranchAccess,
+        tenantId?: string,
     ) {
         const owner = await db.getRepository(Payment).findOne({
             where: { id },
@@ -74,7 +79,7 @@ export class PaymentsService {
         if (!owner) throw new NotFoundException('Payment not found');
         assertBranchAllowed(access, owner.order?.branch?.id);
 
-        return db.transaction(async (manager) => {
+        const result = await db.transaction(async (manager) => {
             const payment = await manager.getRepository(Payment).findOne({
                 where: { id },
                 lock: { mode: 'pessimistic_write' },
@@ -99,7 +104,7 @@ export class PaymentsService {
                 throw new BadRequestException('Refund exceeds payment amount');
             }
 
-            return refunds.save(
+            const saved = await refunds.save(
                 refunds.create({
                     payment,
                     amount: dto.amount,
@@ -108,6 +113,11 @@ export class PaymentsService {
                     idempotencyKey: randomUUID(),
                 }),
             );
+            return { saved, orderId: owner.order.id, full: refunded + amount >= BigInt(payment.amount) };
         });
+        if (result.full) {
+            void this.fbr.maybeSubmitDebitNote(db, tenantId, result.orderId, dto.reason.trim());
+        }
+        return result.saved;
     }
 }

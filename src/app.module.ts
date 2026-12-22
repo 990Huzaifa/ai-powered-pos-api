@@ -11,6 +11,7 @@ import { TenantModule } from './tenant/tenant.module';
 import { TenantRuntimeModule } from './tenant-db/tenant-runtime.module';
 import { SqlAgentModule } from './sql-agent/sql-agent.module';
 import { WhatsappModule } from './whatsapp/whatsapp.module';
+import { FbrModule } from './fbr/fbr.module';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { WhatsappModule } from './whatsapp/whatsapp.module';
     TenantRuntimeModule,
     SqlAgentModule,
     WhatsappModule,
+    FbrModule,
   ],
   controllers: [AppController],
   providers: [AppService],

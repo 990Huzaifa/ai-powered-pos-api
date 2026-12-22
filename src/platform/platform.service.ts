@@ -761,7 +761,7 @@ export class PlatformService {
         this.tenantModuleRepo.create({
           tenant,
           module,
-          enabled: true,
+          enabled: module.defaultEnabled !== false,
         }),
       ),
     );
@@ -939,6 +939,8 @@ export class PlatformService {
 
   // get tenant modules
   async getTenantModules(tenantId: string, user: any) {
+    const tenant = await this.tenantRepo.findOne({ where: { id: tenantId } });
+    if (tenant) await this.createDefaultTenantModulesIfNotExists(tenant);
     const modules = await this.tenantModuleRepo.find({
       where: { tenant: { id: tenantId } },
       relations: ['module'],

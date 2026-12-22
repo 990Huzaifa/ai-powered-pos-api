@@ -47,6 +47,7 @@ import { TenantMasterService } from './master/tenant-master.service';
 import { SalonController } from './salon/salon.controller';
 import { SalonCatalogService } from './salon/salon.service';
 import { SalonInboxService } from './salon/salon-inbox.service';
+import { FbrModule } from '../fbr/fbr.module';
 
 @Module({
     imports: [
@@ -54,6 +55,7 @@ import { SalonInboxService } from './salon/salon-inbox.service';
         CommonModule,
         TenantRuntimeModule,
         WhatsappModule,
+        FbrModule,
         TypeOrmModule.forFeature([
             Tenant,
             TenantDbConfig,

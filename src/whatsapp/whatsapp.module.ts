@@ -17,12 +17,14 @@ import { WhatsappOutboundService } from './whatsapp-outbound.service';
 import { WhatsappSignatureService } from './whatsapp-signature.service';
 import { WhatsappAiService } from './whatsapp-ai.service';
 import { WhatsappWebhookController } from './whatsapp-webhook.controller';
+import { FbrModule } from '../fbr/fbr.module';
 
 @Module({
     imports: [
         CommonModule,
         TenantRuntimeModule,
         SqlAgentModule,
+        FbrModule,
         TypeOrmModule.forFeature([TenantDbConfig, WhatsappQuarantineEvent]),
     ],
     controllers: [WhatsappWebhookController],

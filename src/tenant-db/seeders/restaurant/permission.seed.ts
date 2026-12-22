@@ -16,6 +16,8 @@ export const TENANT_PERMISSIONS = [
     { code: 'CONVERSATION_MANAGE', name: 'Manage conversations' },
     { code: 'BRANCH_READ', name: 'View branches' },
     { code: 'BRANCH_MANAGE', name: 'Manage branches' },
+    { code: 'FBR_READ', name: 'View FBR sales tax' },
+    { code: 'FBR_MANAGE', name: 'Manage FBR sales tax' },
 ];
 
 export const TENANT_PERMISSION_CODES = TENANT_PERMISSIONS.map(

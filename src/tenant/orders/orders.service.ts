@@ -7,6 +7,7 @@ import {
 import { DataSource, EntityManager, FindOptionsWhere, ILike, In } from 'typeorm';
 import { OrderStatusNotifyService } from 'src/whatsapp/order-status-notify.service';
 import { S3Service } from 'src/common/s3/s3.service';
+import { FbrService } from 'src/fbr/fbr.service';
 import { Branch } from 'src/tenant-db/entities/branch.entity';
 import { Customer } from 'src/tenant-db/entities/customer.entity';
 import { Deal } from 'src/tenant-db/entities/deal.entity';
@@ -23,6 +24,7 @@ import { OrderStatusHistory } from 'src/tenant-db/entities/order-status-history.
 import { Order } from 'src/tenant-db/entities/order.entity';
 import { Payment } from 'src/tenant-db/entities/payment.entity';
 import { Refund } from 'src/tenant-db/entities/refund.entity';
+import { FbrInvoice } from 'src/tenant-db/entities/fbr-invoice.entity';
 import { Restaurant } from 'src/tenant-db/entities/restaurant.entity';
 import {
     ActorType,
@@ -70,6 +72,7 @@ export class OrdersService {
     constructor(
         private readonly statusNotify: OrderStatusNotifyService,
         private readonly s3: S3Service,
+        private readonly fbr: FbrService,
     ) {}
 
     list(db: DataSource, q: OrderQueryDto, scope: BranchScope) {
@@ -171,6 +174,9 @@ export class OrdersService {
                 order.fulfillmentType,
                 order.status,
             ),
+            fbr: db.hasMetadata(FbrInvoice)
+                ? await this.fbr.invoiceForOrder(db, id).catch(() => null)
+                : null,
         };
     }
 
@@ -282,6 +288,17 @@ export class OrdersService {
             tenantId,
         );
 
+        if ([OrderStatus.REJECTED, OrderStatus.CANCELLED].includes(dto.status)) {
+            void this.fbr.maybeSubmitDebitNote(
+                db,
+                tenantId,
+                id,
+                dto.reason?.trim() || 'Sale cancelled',
+            );
+        } else if (dto.status === OrderStatus.DELIVERED) {
+            void this.fbr.maybeSubmitSale(db, tenantId, id);
+        }
+
         return this.get(db, id, access);
     }
 
@@ -372,6 +389,10 @@ export class OrdersService {
                 dto.reason?.trim() || null,
                 tenantId,
             );
+        }
+
+        if (dto.status === PaymentStatus.PAID) {
+            void this.fbr.maybeSubmitSale(db, tenantId, id);
         }
 
         return this.get(db, id, access);
@@ -489,6 +510,7 @@ export class OrdersService {
         actorId: string,
         activeBranch: Branch | undefined,
         access: BranchAccess,
+        tenantId?: string,
     ) {
         if (!activeBranch) throw new BadRequestException('Active branch required');
         const orderId = await db.transaction(async (manager) => {
@@ -510,6 +532,15 @@ export class OrdersService {
             const customer = await this.walkInCustomer(manager, restaurant, dto);
             const orderNumber = await this.nextOrderNumber(manager, branch);
             const offline = dto.paymentMethod === PosPaymentChoice.OFFLINE;
+            const tenderType = (dto.tenderType || (offline ? 'CASH' : 'ONLINE')).toUpperCase();
+            const taxQuote = await this.fbr.applyOrderTax(db, tenantId, {
+                restaurantId: restaurant.id,
+                subtotal,
+                tender: tenderType,
+                paymentMethod: offline ? PaymentMethod.COD : PaymentMethod.ONLINE,
+            });
+            const tax = taxQuote.tax;
+            const total = taxQuote.total ?? subtotal + tax;
             const now = new Date();
 
             const orders = manager.getRepository(Order);
@@ -527,16 +558,18 @@ export class OrdersService {
                     currency: priced[0].currency,
                     subtotal: subtotal.toString(),
                     discount: '0',
-                    tax: '0',
+                    tax: tax.toString(),
                     deliveryFee: '0',
-                    total: subtotal.toString(),
+                    total: total.toString(),
                     paymentMethod: offline ? PaymentMethod.COD : PaymentMethod.ONLINE,
                     paymentStatus: offline ? PaymentStatus.PAID : PaymentStatus.PENDING,
+                    tenderType,
                     addressSnapshot: {
                         channel: 'POS',
                         fulfillmentType: OrderFulfillmentType.SERVING,
                         note: dto.note?.trim() || null,
                         address: null,
+                        buyerNtnCnic: dto.buyerNtnCnic?.trim() || null,
                     },
                     customerConfirmedAt: now,
                     acceptedAt: offline ? now : null,
@@ -581,7 +614,7 @@ export class OrdersService {
                     method: offline ? PaymentMethod.COD : PaymentMethod.ONLINE,
                     provider: offline ? 'counter' : null,
                     idempotencyKey: randomUUID(),
-                    amount: subtotal.toString(),
+                    amount: total.toString(),
                     currency: priced[0].currency,
                     status: offline ? PaymentStatus.PAID : PaymentStatus.PENDING,
                     paidAt: offline ? now : null,
@@ -603,7 +636,12 @@ export class OrdersService {
             return order.id;
         });
 
-        return this.get(db, orderId, access);
+        const created = await this.get(db, orderId, access);
+        if (created.paymentStatus === PaymentStatus.PAID) {
+            await this.fbr.maybeSubmitSale(db, tenantId, orderId);
+            return this.get(db, orderId, access);
+        }
+        return created;
     }
 
     private async pricePosLines(
