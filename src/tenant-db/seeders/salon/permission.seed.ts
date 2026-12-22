@@ -12,6 +12,8 @@ export const SALON_PERMISSIONS = [
     { code: 'CUSTOMER_READ', name: 'View customers' },
     { code: 'BRANCH_READ', name: 'View branches' },
     { code: 'BRANCH_MANAGE', name: 'Manage branches' },
+    { code: 'WHATSAPP_MANAGE', name: 'Manage WhatsApp' },
+    { code: 'CONVERSATION_MANAGE', name: 'Manage conversations' },
 ];
 
 export const SALON_PERMISSION_CODES = SALON_PERMISSIONS.map((p) => p.code);

@@ -4,6 +4,7 @@ import { CommonModule } from '../common/common.module';
 import { TenantDbConfig } from '../master-db/entities/tenant-db-config.entity';
 import { WhatsappQuarantineEvent } from '../master-db/entities/whatsapp-quarantine-event.entity';
 import { TenantRuntimeModule } from '../tenant-db/tenant-runtime.module';
+import { SalonInboxService } from '../tenant/salon/salon-inbox.service';
 import { DraftOrderService } from './draft-order.service';
 import { InboxRealtimeService } from './inbox-realtime.service';
 import { OrderStatusNotifyService } from './order-status-notify.service';
@@ -31,6 +32,7 @@ import { WhatsappWebhookController } from './whatsapp-webhook.controller';
         InboxRealtimeService,
         TranscriptionService,
         DraftOrderService,
+        SalonInboxService,
         WhatsappInboxService,
     ],
     exports: [WhatsappOutboundService, OrderStatusNotifyService, InboxRealtimeService],

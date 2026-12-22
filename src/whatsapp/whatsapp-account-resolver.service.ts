@@ -7,7 +7,9 @@ import {
 } from '../master-db/entities/tenant.entity';
 import { TenantDbConfig } from '../master-db/entities/tenant-db-config.entity';
 import { WhatsappAccount } from '../tenant-db/entities/whatsapp-account.entity';
+import { SalonWhatsappAccount } from '../tenant-db/entities/salon-whatsapp-account.entity';
 import { TenantConnectionManager } from '../tenant-db/services/tenant-connection-manager.service';
+import { isSalonDb } from '../tenant/salon/salon-db';
 
 export type ResolvedWhatsappAccount = {
     tenantId: string;
@@ -89,7 +91,18 @@ export class WhatsappAccountResolver {
         return null;
     }
 
-    private findAccount(dataSource: DataSource, session: string) {
+    private async findAccount(dataSource: DataSource, session: string) {
+        if (isSalonDb(dataSource)) {
+            const account = await dataSource.getRepository(SalonWhatsappAccount).findOne({
+                where: { phoneNumberId: session },
+                relations: ['salon', 'branch'],
+            });
+            if (!account) return null;
+            return {
+                ...account,
+                restaurant: account.salon,
+            } as unknown as WhatsappAccount;
+        }
         return dataSource.getRepository(WhatsappAccount).findOne({
             where: { phoneNumberId: session },
             relations: ['restaurant', 'branch'],

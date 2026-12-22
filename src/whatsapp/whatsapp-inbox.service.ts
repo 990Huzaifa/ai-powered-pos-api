@@ -7,6 +7,9 @@ import { Message } from '../tenant-db/entities/message.entity';
 import { WebhookEvent } from '../tenant-db/entities/webhook-event.entity';
 import { WebhookEventStatus, WhatsappAccountStatus } from '../tenant-db/enums';
 import { WhatsappAccount } from '../tenant-db/entities/whatsapp-account.entity';
+import { SalonWhatsappAccount } from '../tenant-db/entities/salon-whatsapp-account.entity';
+import { SalonMessage } from '../tenant-db/entities/salon-message.entity';
+import { isSalonDb } from '../tenant/salon/salon-db';
 import { DraftOrderService } from './draft-order.service';
 import { TranscriptionService } from './transcription.service';
 import {
@@ -254,10 +257,25 @@ export class WhatsappInboxService {
         resolved: ResolvedWhatsappAccount,
         status: string,
     ): Promise<void> {
+        if (isSalonDb(resolved.dataSource)) {
+            const repo = resolved.dataSource.getRepository(SalonWhatsappAccount);
+            const account = await repo.findOne({ where: { id: resolved.account.id } });
+            if (!account) return;
+            this.applyAccountStatus(account, status);
+            await repo.save(account);
+            return;
+        }
         const repo = resolved.dataSource.getRepository(WhatsappAccount);
         const account = await repo.findOne({ where: { id: resolved.account.id } });
         if (!account) return;
+        this.applyAccountStatus(account, status);
+        await repo.save(account);
+    }
 
+    private applyAccountStatus(
+        account: { status: WhatsappAccountStatus; lastHealthAt: Date | null },
+        status: string,
+    ) {
         if (status === 'WORKING') {
             account.status = WhatsappAccountStatus.ACTIVE;
         } else if (status === 'FAILED' || status === 'STOPPED') {
@@ -266,7 +284,6 @@ export class WhatsappInboxService {
             account.status = WhatsappAccountStatus.PENDING;
         }
         account.lastHealthAt = new Date();
-        await repo.save(account);
     }
 
     private async processMessage(resolved: ResolvedWhatsappAccount, job: InboxJob): Promise<void> {
@@ -385,6 +402,19 @@ export class WhatsappInboxService {
         providerMessageId: string,
         status: string,
     ): Promise<void> {
+        if (isSalonDb(resolved.dataSource)) {
+            const messages = resolved.dataSource.getRepository(SalonMessage);
+            const message = await messages.findOne({
+                where: {
+                    providerMessageId,
+                    whatsappAccount: { id: resolved.account.id },
+                },
+            });
+            if (!message) return;
+            message.status = status;
+            await messages.save(message);
+            return;
+        }
         const messages = resolved.dataSource.getRepository(Message);
         const message = await messages.findOne({
             where: {

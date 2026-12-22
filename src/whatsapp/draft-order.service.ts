@@ -19,6 +19,9 @@ import { Order } from '../tenant-db/entities/order.entity';
 import { OutboxEvent } from '../tenant-db/entities/outbox-event.entity';
 import { Payment } from '../tenant-db/entities/payment.entity';
 import { WhatsappAccount } from '../tenant-db/entities/whatsapp-account.entity';
+import { SalonWhatsappAccount } from '../tenant-db/entities/salon-whatsapp-account.entity';
+import { isSalonDb } from '../tenant/salon/salon-db';
+import { SalonInboxService } from '../tenant/salon/salon-inbox.service';
 import {
     ActorType,
     CartStatus,
@@ -83,13 +86,26 @@ type CartMeta = {
 export class DraftOrderService {
     private readonly logger = new Logger(DraftOrderService.name);
 
-    constructor(private readonly s3: S3Service) {}
+    constructor(
+        private readonly s3: S3Service,
+        private readonly salonInbox: SalonInboxService,
+    ) {}
 
     async recordAndBuildReply(
         dataSource: DataSource,
         account: WhatsappAccount,
         content: InboundContent,
     ): Promise<{ replyText: string; imageKeys: string[]; alreadySent: boolean }> {
+        if (isSalonDb(dataSource)) {
+            const salonAccount = await dataSource.getRepository(SalonWhatsappAccount).findOne({
+                where: { id: account.id },
+                relations: ['salon', 'branch'],
+            });
+            if (!salonAccount) {
+                return { replyText: 'Salon WhatsApp is not connected.', imageKeys: [], alreadySent: false };
+            }
+            return this.salonInbox.recordAndBuildReply(dataSource, salonAccount, content);
+        }
         const restaurantId = account.restaurant.id;
         const replyDedupeKey = `whatsapp:reply:${content.providerMessageId}`;
 
@@ -199,6 +215,9 @@ export class DraftOrderService {
         providerMessageId: string,
         outboundProviderId: string | null,
     ): Promise<void> {
+        if (isSalonDb(dataSource)) {
+            return this.salonInbox.markReplySent(dataSource, providerMessageId, outboundProviderId);
+        }
         const outbox = dataSource.getRepository(OutboxEvent);
         const event = await outbox.findOne({
             where: { dedupeKey: `whatsapp:reply:${providerMessageId}` },
@@ -249,6 +268,9 @@ export class DraftOrderService {
         providerMessageId: string,
         reason: string,
     ): Promise<void> {
+        if (isSalonDb(dataSource)) {
+            return this.salonInbox.markReplyFailed(dataSource, providerMessageId, reason);
+        }
         const outbox = dataSource.getRepository(OutboxEvent);
         const event = await outbox.findOne({
             where: { dedupeKey: `whatsapp:reply:${providerMessageId}` },

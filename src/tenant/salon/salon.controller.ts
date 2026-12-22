@@ -89,6 +89,28 @@ export class SalonController {
         return this.service.updateService(db, id, dto);
     }
 
+    @Get('services/deals')
+    @RequirePermissions('SERVICE_READ')
+    listDeals(@TenantConnection() db: DataSource, @Query('salonId') salonId?: string) {
+        return this.service.listDeals(db, salonId);
+    }
+
+    @Post('services/deals')
+    @RequirePermissions('SERVICE_WRITE')
+    createDeal(
+        @TenantConnection() db: DataSource,
+        @Body()
+        dto: {
+            salonId: string;
+            name: string;
+            price: string;
+            description?: string;
+            items: { serviceId: string; quantity: number }[];
+        },
+    ) {
+        return this.service.createDeal(db, dto);
+    }
+
     @Get('appointments')
     @RequirePermissions('APPOINTMENT_READ')
     listAppointments(
@@ -112,7 +134,8 @@ export class SalonController {
             customerId?: string;
             staffUserId?: string;
             startsAt?: string;
-            serviceIds: string[];
+            serviceIds?: string[];
+            items?: { serviceId?: string; dealId?: string; quantity?: number }[];
             notes?: string;
             payNow?: boolean;
         },

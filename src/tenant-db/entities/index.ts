@@ -49,6 +49,11 @@ import { SalonAppointment } from './salon-appointment.entity';
 import { SalonAppointmentItem } from './salon-appointment-item.entity';
 import { SalonAppointmentCounter } from './salon-appointment-counter.entity';
 import { SalonPayment } from './salon-payment.entity';
+import { SalonDeal } from './salon-deal.entity';
+import { SalonDealItem } from './salon-deal-item.entity';
+import { SalonWhatsappAccount } from './salon-whatsapp-account.entity';
+import { SalonConversation } from './salon-conversation.entity';
+import { SalonMessage } from './salon-message.entity';
 
 export const commonEntities = [Permission, Role, User];
 
@@ -104,6 +109,13 @@ export const salonEntities = [
     SalonAppointmentItem,
     SalonAppointmentCounter,
     SalonPayment,
+    SalonDeal,
+    SalonDealItem,
+    SalonWhatsappAccount,
+    SalonConversation,
+    SalonMessage,
+    WebhookEvent,
+    OutboxEvent,
 ];
 export const clinicEntities: typeof salonEntities = [];
 

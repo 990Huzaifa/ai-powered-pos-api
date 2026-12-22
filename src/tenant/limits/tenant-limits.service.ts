@@ -8,6 +8,7 @@ import { SalonBranch } from 'src/tenant-db/entities/salon-branch.entity';
 import { Salon } from 'src/tenant-db/entities/salon.entity';
 import { User } from 'src/tenant-db/entities/user.entity';
 import { WhatsappAccount } from 'src/tenant-db/entities/whatsapp-account.entity';
+import { SalonWhatsappAccount } from 'src/tenant-db/entities/salon-whatsapp-account.entity';
 import { isSalonDb } from '../salon/salon-db';
 
 const LABELS: Record<string, string> = {
@@ -46,7 +47,9 @@ export class TenantLimitsService {
             salon ? db.getRepository(Salon).count() : db.getRepository(Restaurant).count(),
             salon ? db.getRepository(SalonBranch).count() : db.getRepository(Branch).count(),
             db.getRepository(User).count(),
-            salon ? Promise.resolve(0) : db.getRepository(WhatsappAccount).count(),
+            salon
+                ? db.getRepository(SalonWhatsappAccount).count()
+                : db.getRepository(WhatsappAccount).count(),
         ]);
 
         const usedByKey: Record<string, number | null> = {

@@ -1,4 +1,5 @@
 import {
+    Check,
     Column,
     Entity,
     JoinColumn,
@@ -6,9 +7,11 @@ import {
     PrimaryGeneratedColumn,
 } from 'typeorm';
 import { SalonAppointment } from './salon-appointment.entity';
+import { SalonDeal } from './salon-deal.entity';
 import { SalonService } from './salon-service.entity';
 
 @Entity({ name: 'salon_appointment_items' })
+@Check('CHK_salon_appointment_items_quantity', '"quantity" > 0')
 export class SalonAppointmentItem {
     @PrimaryGeneratedColumn('uuid')
     id: string;
@@ -20,9 +23,13 @@ export class SalonAppointmentItem {
     @JoinColumn({ name: 'appointmentId' })
     appointment: SalonAppointment;
 
-    @ManyToOne(() => SalonService, { nullable: false, onDelete: 'RESTRICT' })
+    @ManyToOne(() => SalonService, { nullable: true, onDelete: 'RESTRICT' })
     @JoinColumn({ name: 'serviceId' })
-    service: SalonService;
+    service: SalonService | null;
+
+    @ManyToOne(() => SalonDeal, { nullable: true, onDelete: 'RESTRICT' })
+    @JoinColumn({ name: 'dealId' })
+    deal: SalonDeal | null;
 
     @Column()
     name: string;
@@ -32,4 +39,7 @@ export class SalonAppointmentItem {
 
     @Column({ type: 'bigint' })
     price: string;
+
+    @Column({ type: 'int', default: 1 })
+    quantity: number;
 }

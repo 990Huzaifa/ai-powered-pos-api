@@ -5,7 +5,10 @@ import { Cart } from 'src/tenant-db/entities/cart.entity';
 import { Conversation } from 'src/tenant-db/entities/conversation.entity';
 import { Message } from 'src/tenant-db/entities/message.entity';
 import { Order } from 'src/tenant-db/entities/order.entity';
+import { SalonConversation } from 'src/tenant-db/entities/salon-conversation.entity';
+import { SalonMessage } from 'src/tenant-db/entities/salon-message.entity';
 import { User } from 'src/tenant-db/entities/user.entity';
+import { isSalonDb } from '../salon/salon-db';
 import {
     assertBranchAllowed,
     BranchAccess,
@@ -14,7 +17,7 @@ import {
 } from '../branches/branch-access';
 import { ConversationQueryDto, UpdateConversationDto } from './dto/conversations.dto';
 
-const clean = (c: Conversation): Conversation => {
+const clean = <T extends { humanOwner?: User | null }>(c: T): T => {
     if (c.humanOwner) {
         const { passwordHash: _hash, ...owner } = c.humanOwner;
         c.humanOwner = owner as User;
@@ -28,6 +31,20 @@ export class ConversationsService {
 
     async list(db: DataSource, q: ConversationQueryDto, scope: BranchScope) {
         const branchIds = scopeBranchIds(scope.branch, scope.access, q.branchId);
+        if (isSalonDb(db)) {
+            const rows = await db.getRepository(SalonConversation).find({
+                where: {
+                    ...(q.state ? { state: q.state } : {}),
+                    ...(branchIds
+                        ? { whatsappAccount: { branch: { id: In(branchIds) } } }
+                        : {}),
+                },
+                relations: ['customer', 'humanOwner'],
+                order: { updatedAt: 'DESC' },
+                take: 200,
+            });
+            return rows.map(clean);
+        }
         const rows = await db.getRepository(Conversation).find({
             where: {
                 ...(q.state ? { state: q.state } : {}),
@@ -44,17 +61,22 @@ export class ConversationsService {
 
     async get(db: DataSource, id: string, access: BranchAccess) {
         const conversation = await this.find(db, id, access);
-        const messages = await db.getRepository(Message).find({
-            where: { conversation: { id } },
-            order: { createdAt: 'ASC' },
-        });
+        const messages = isSalonDb(db)
+            ? await db.getRepository(SalonMessage).find({
+                  where: { conversation: { id } },
+                  order: { createdAt: 'ASC' },
+              })
+            : await db.getRepository(Message).find({
+                  where: { conversation: { id } },
+                  order: { createdAt: 'ASC' },
+              });
         return {
             ...clean(conversation),
             messages: await Promise.all(messages.map((row) => this.withMedia(row))),
         };
     }
 
-    private async withMedia(message: Message) {
+    private async withMedia(message: Message | SalonMessage) {
         let mediaUrl: string | null = null;
         if (message.mediaKey) {
             try {
@@ -74,7 +96,6 @@ export class ConversationsService {
         dto: UpdateConversationDto,
         access: BranchAccess,
     ) {
-        const repo = db.getRepository(Conversation);
         const conversation = await this.find(db, id, access);
 
         if (dto.botPaused !== undefined) conversation.botPaused = dto.botPaused;
@@ -91,7 +112,11 @@ export class ConversationsService {
             }
         }
         conversation.version += 1;
-        await repo.save(conversation);
+        if (isSalonDb(db)) {
+            await db.getRepository(SalonConversation).save(conversation as SalonConversation);
+        } else {
+            await db.getRepository(Conversation).save(conversation as Conversation);
+        }
         return this.get(db, id, access);
     }
 
@@ -103,12 +128,19 @@ export class ConversationsService {
 
     async clearAll(db: DataSource, scope: BranchScope) {
         const branchIds = scopeBranchIds(scope.branch, scope.access, undefined);
-        const rows = await db.getRepository(Conversation).find({
-            where: branchIds
-                ? { whatsappAccount: { branch: { id: In(branchIds) } } }
-                : {},
-            relations: ['whatsappAccount', 'whatsappAccount.branch'],
-        });
+        const rows = isSalonDb(db)
+            ? await db.getRepository(SalonConversation).find({
+                  where: branchIds
+                      ? { whatsappAccount: { branch: { id: In(branchIds) } } }
+                      : {},
+                  relations: ['whatsappAccount', 'whatsappAccount.branch'],
+              })
+            : await db.getRepository(Conversation).find({
+                  where: branchIds
+                      ? { whatsappAccount: { branch: { id: In(branchIds) } } }
+                      : {},
+                  relations: ['whatsappAccount', 'whatsappAccount.branch'],
+              });
         for (const row of rows) {
             await this.deleteConversation(db, row.id);
         }
@@ -117,6 +149,11 @@ export class ConversationsService {
 
     private async deleteConversation(db: DataSource, id: string) {
         await db.transaction(async (manager) => {
+            if (isSalonDb(db)) {
+                await manager.getRepository(SalonMessage).delete({ conversation: { id } });
+                await manager.getRepository(SalonConversation).delete({ id });
+                return;
+            }
             const carts = await manager.getRepository(Cart).find({
                 where: { conversation: { id } },
                 select: ['id'],
@@ -138,10 +175,15 @@ export class ConversationsService {
     }
 
     private async find(db: DataSource, id: string, access: BranchAccess) {
-        const conversation = await db.getRepository(Conversation).findOne({
-            where: { id },
-            relations: ['customer', 'humanOwner', 'whatsappAccount', 'whatsappAccount.branch'],
-        });
+        const conversation = isSalonDb(db)
+            ? await db.getRepository(SalonConversation).findOne({
+                  where: { id },
+                  relations: ['customer', 'humanOwner', 'whatsappAccount', 'whatsappAccount.branch'],
+              })
+            : await db.getRepository(Conversation).findOne({
+                  where: { id },
+                  relations: ['customer', 'humanOwner', 'whatsappAccount', 'whatsappAccount.branch'],
+              });
         if (!conversation) throw new NotFoundException('Conversation not found');
         assertBranchAllowed(access, conversation.whatsappAccount?.branch?.id);
         return conversation;

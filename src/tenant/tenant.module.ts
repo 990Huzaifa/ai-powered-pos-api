@@ -46,6 +46,7 @@ import { TenantMasterController } from './master/tenant-master.controller';
 import { TenantMasterService } from './master/tenant-master.service';
 import { SalonController } from './salon/salon.controller';
 import { SalonCatalogService } from './salon/salon.service';
+import { SalonInboxService } from './salon/salon-inbox.service';
 
 @Module({
     imports: [
@@ -91,6 +92,7 @@ import { SalonCatalogService } from './salon/salon.service';
         TenantLimitsService,
         TenantMasterService,
         SalonCatalogService,
+        SalonInboxService,
         TenantDashboardService,
         RestaurantsService,
         BranchesService,
@@ -104,6 +106,6 @@ import { SalonCatalogService } from './salon/salon.service';
         ConversationsService,
         WhatsappAccountsService,
     ],
-    exports: [TenantRuntimeModule],
+    exports: [TenantRuntimeModule, SalonInboxService],
 })
 export class TenantModule {}

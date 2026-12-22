@@ -3,7 +3,7 @@ import {
     Injectable,
     NotFoundException,
 } from '@nestjs/common';
-import { DataSource, In } from 'typeorm';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { SalonAppointmentCounter } from 'src/tenant-db/entities/salon-appointment-counter.entity';
 import {
     SalonAppointment,
@@ -11,7 +11,10 @@ import {
 } from 'src/tenant-db/entities/salon-appointment.entity';
 import { SalonAppointmentItem } from 'src/tenant-db/entities/salon-appointment-item.entity';
 import { SalonBranch } from 'src/tenant-db/entities/salon-branch.entity';
+import { SalonConversation } from 'src/tenant-db/entities/salon-conversation.entity';
 import { SalonCustomer } from 'src/tenant-db/entities/salon-customer.entity';
+import { SalonDeal } from 'src/tenant-db/entities/salon-deal.entity';
+import { SalonDealItem } from 'src/tenant-db/entities/salon-deal-item.entity';
 import {
     SalonPayment,
     SalonPaymentMethod,
@@ -21,7 +24,7 @@ import { SalonServiceCategory } from 'src/tenant-db/entities/salon-service-categ
 import { SalonService } from 'src/tenant-db/entities/salon-service.entity';
 import { Salon } from 'src/tenant-db/entities/salon.entity';
 import { User } from 'src/tenant-db/entities/user.entity';
-import { BranchStatus } from 'src/tenant-db/enums';
+import { BranchStatus, ConversationState } from 'src/tenant-db/enums';
 import { BranchAccess, assertBranchAllowed, scopeBranchIds } from '../branches/branch-access';
 
 @Injectable()
@@ -160,6 +163,93 @@ export class SalonCatalogService {
         return repo.save(service);
     }
 
+    async listDeals(db: DataSource, salonId?: string) {
+        const deals = await db.getRepository(SalonDeal).find({
+            where: salonId ? { salon: { id: salonId } } : {},
+            relations: ['salon', 'items', 'items.service'],
+            order: { sortOrder: 'ASC', name: 'ASC' },
+        });
+        return deals.map((deal) => this.presentDeal(deal));
+    }
+
+    async createDeal(
+        db: DataSource,
+        dto: {
+            salonId: string;
+            name: string;
+            price: string;
+            description?: string;
+            items: { serviceId: string; quantity: number }[];
+        },
+    ) {
+        const salon = await db.getRepository(Salon).findOne({ where: { id: dto.salonId } });
+        if (!salon) throw new NotFoundException('Salon not found');
+        if (!dto.items?.length) throw new BadRequestException('Add at least one service');
+
+        const savedId = await db.transaction(async (manager) => {
+            const deal = await manager.getRepository(SalonDeal).save(
+                manager.getRepository(SalonDeal).create({
+                    salon,
+                    name: dto.name.trim(),
+                    description: dto.description?.trim() || null,
+                    price: dto.price,
+                    active: true,
+                    available: true,
+                }),
+            );
+            await this.replaceDealItems(manager.getRepository(SalonDealItem), deal, dto.salonId, dto.items);
+            return deal.id;
+        });
+        return this.getDeal(db, savedId);
+    }
+
+    async getDeal(db: DataSource, id: string) {
+        const deal = await db.getRepository(SalonDeal).findOne({
+            where: { id },
+            relations: ['salon', 'items', 'items.service'],
+        });
+        if (!deal) throw new NotFoundException('Deal not found');
+        return this.presentDeal(deal);
+    }
+
+    private async replaceDealItems(
+        repo: Repository<SalonDealItem>,
+        deal: SalonDeal,
+        salonId: string,
+        items: { serviceId: string; quantity: number }[],
+    ) {
+        const serviceRepo = repo.manager.getRepository(SalonService);
+        const rows: SalonDealItem[] = [];
+        for (const [index, item] of items.entries()) {
+            const quantity = Math.max(1, Number(item.quantity) || 1);
+            const service = await serviceRepo.findOne({
+                where: { id: item.serviceId, salon: { id: salonId } },
+            });
+            if (!service) throw new BadRequestException('Invalid service in deal');
+            rows.push(repo.create({ deal, service, quantity, sortOrder: index }));
+        }
+        await repo.save(rows);
+    }
+
+    private presentDeal(deal: SalonDeal) {
+        const items = [...(deal.items ?? [])].sort((a, b) => a.sortOrder - b.sortOrder);
+        const listPrice = items.reduce(
+            (sum, item) => sum + Number(item.service?.price ?? 0) * item.quantity,
+            0,
+        );
+        const durationMinutes = items.reduce(
+            (sum, item) => sum + (item.service?.durationMinutes ?? 0) * item.quantity,
+            0,
+        );
+        return {
+            ...deal,
+            items,
+            listPrice: String(listPrice),
+            savings: String(Math.max(0, listPrice - Number(deal.price))),
+            durationMinutes,
+        };
+    }
+
     listCustomers(db: DataSource, salonId?: string, q?: string) {
         const qb = db
             .getRepository(SalonCustomer)
@@ -224,13 +314,15 @@ export class SalonCatalogService {
             customerId?: string;
             staffUserId?: string;
             startsAt?: string;
-            serviceIds: string[];
+            serviceIds?: string[];
+            items?: { serviceId?: string; dealId?: string; quantity?: number }[];
             notes?: string;
             payNow?: boolean;
         },
     ) {
         assertBranchAllowed(access, dto.branchId);
-        if (!dto.serviceIds?.length) throw new BadRequestException('Select at least one service');
+        const lines = this.normalizeAppointmentLines(dto);
+        if (!lines.length) throw new BadRequestException('Select at least one service');
 
         return db.transaction(async (manager) => {
             const salon = await manager.getRepository(Salon).findOne({ where: { id: dto.salonId } });
@@ -247,19 +339,14 @@ export class SalonCatalogService {
                   });
             if (!customer) throw new NotFoundException('Customer not found');
 
-            const services = await manager.getRepository(SalonService).find({
-                where: { id: In(dto.serviceIds), active: true },
-            });
-            if (services.length !== dto.serviceIds.length) {
-                throw new BadRequestException('Invalid service');
-            }
+            const booked = await this.resolveAppointmentLines(manager, salon.id, lines);
 
             const staffUser = dto.staffUserId
                 ? await manager.getRepository(User).findOne({ where: { id: dto.staffUserId } })
                 : null;
 
-            const duration = services.reduce((sum, s) => sum + s.durationMinutes, 0);
-            const total = services.reduce((sum, s) => sum + Number(s.price), 0);
+            const duration = booked.reduce((sum, line) => sum + line.durationMinutes * line.quantity, 0);
+            const total = booked.reduce((sum, line) => sum + Number(line.price) * line.quantity, 0);
             const startsAt = dto.startsAt ? new Date(dto.startsAt) : new Date();
             const endsAt = new Date(startsAt.getTime() + duration * 60000);
 
@@ -292,13 +379,15 @@ export class SalonCatalogService {
 
             const itemRepo = manager.getRepository(SalonAppointmentItem);
             await itemRepo.save(
-                services.map((service) =>
+                booked.map((line) =>
                     itemRepo.create({
                         appointment,
-                        service,
-                        name: service.name,
-                        durationMinutes: service.durationMinutes,
-                        price: service.price,
+                        service: line.service,
+                        deal: line.deal,
+                        name: line.name,
+                        durationMinutes: line.durationMinutes,
+                        price: line.price,
+                        quantity: line.quantity,
                     }),
                 ),
             );
@@ -385,7 +474,82 @@ export class SalonCatalogService {
             revenueToday: String(revenue?.sum ?? '0'),
             customersTotal: await db.getRepository(SalonCustomer).count(),
             menuItemsActive: await db.getRepository(SalonService).count({ where: { active: true } }),
-            openConversations: 0,
+            openConversations: await db.getRepository(SalonConversation).count({
+                where: [
+                    { state: ConversationState.HUMAN_HANDOVER },
+                    { botPaused: true },
+                ],
+            }),
         };
+    }
+
+    private normalizeAppointmentLines(dto: {
+        serviceIds?: string[];
+        items?: { serviceId?: string; dealId?: string; quantity?: number }[];
+    }) {
+        if (dto.items?.length) {
+            return dto.items.map((item) => ({
+                serviceId: item.serviceId,
+                dealId: item.dealId,
+                quantity: Math.max(1, Number(item.quantity) || 1),
+            }));
+        }
+        return (dto.serviceIds ?? []).map((serviceId) => ({
+            serviceId,
+            dealId: undefined as string | undefined,
+            quantity: 1,
+        }));
+    }
+
+    private async resolveAppointmentLines(
+        manager: EntityManager,
+        salonId: string,
+        lines: { serviceId?: string; dealId?: string; quantity: number }[],
+    ) {
+        const booked: {
+            service: SalonService | null;
+            deal: SalonDeal | null;
+            name: string;
+            durationMinutes: number;
+            price: string;
+            quantity: number;
+        }[] = [];
+
+        for (const line of lines) {
+            if (line.dealId && line.serviceId) {
+                throw new BadRequestException('A line is either a service or a deal');
+            }
+            if (line.dealId) {
+                const deal = await manager.getRepository(SalonDeal).findOne({
+                    where: { id: line.dealId, salon: { id: salonId }, active: true, available: true },
+                    relations: ['items', 'items.service'],
+                });
+                if (!deal?.items?.length) throw new BadRequestException('Deal is not available');
+                const presented = this.presentDeal(deal);
+                booked.push({
+                    service: null,
+                    deal,
+                    name: deal.name,
+                    durationMinutes: presented.durationMinutes || 30,
+                    price: deal.price,
+                    quantity: line.quantity,
+                });
+                continue;
+            }
+            if (!line.serviceId) throw new BadRequestException('Each line needs a service or a deal');
+            const service = await manager.getRepository(SalonService).findOne({
+                where: { id: line.serviceId, salon: { id: salonId }, active: true },
+            });
+            if (!service) throw new BadRequestException('Invalid service');
+            booked.push({
+                service,
+                deal: null,
+                name: service.name,
+                durationMinutes: service.durationMinutes,
+                price: service.price,
+                quantity: line.quantity,
+            });
+        }
+        return booked;
     }
 }

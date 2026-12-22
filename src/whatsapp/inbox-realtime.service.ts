@@ -2,6 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { PusherService } from '../common/pusher/pusher.service';
 import { Message } from '../tenant-db/entities/message.entity';
+import { SalonMessage } from '../tenant-db/entities/salon-message.entity';
+import { isSalonDb } from '../tenant/salon/salon-db';
 
 export const inboxChannelName = (tenantId: string) =>
     `private-tenant-${tenantId}-inbox`;
@@ -19,15 +21,25 @@ export class InboxRealtimeService {
     ): Promise<void> {
         if (!tenantId || !providerMessageId) return;
         try {
-            const message = await db.getRepository(Message).findOne({
-                where: { providerMessageId },
-                relations: [
-                    'conversation',
-                    'conversation.customer',
-                    'whatsappAccount',
-                    'whatsappAccount.branch',
-                ],
-            });
+            const message = isSalonDb(db)
+                ? await db.getRepository(SalonMessage).findOne({
+                      where: { providerMessageId },
+                      relations: [
+                          'conversation',
+                          'conversation.customer',
+                          'whatsappAccount',
+                          'whatsappAccount.branch',
+                      ],
+                  })
+                : await db.getRepository(Message).findOne({
+                      where: { providerMessageId },
+                      relations: [
+                          'conversation',
+                          'conversation.customer',
+                          'whatsappAccount',
+                          'whatsappAccount.branch',
+                      ],
+                  });
             if (!message?.conversation) return;
 
             const preview = (message.text ?? '').trim().slice(0, 120);
