@@ -10,5 +10,10 @@ export default new DataSource({
     password: process.env.TENANT_DB_PASS,
     database: process.env.TENANT_DB_NAME,
     entities: ['src/tenant-db/entities/**/*.ts'],
-    migrations: ['src/tenant-db/migrations/*.ts'],
+    migrations: [
+        'src/tenant-db/migrations/common/[0-9]*.ts',
+        'src/tenant-db/migrations/restaurant/[0-9]*.ts',
+        'src/tenant-db/migrations/salon/[0-9]*.ts',
+        'src/tenant-db/migrations/clinic/[0-9]*.ts',
+    ],
 });

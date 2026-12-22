@@ -1,0 +1,62 @@
+import {
+    Column,
+    CreateDateColumn,
+    Entity,
+    JoinColumn,
+    ManyToOne,
+    PrimaryGeneratedColumn,
+    UpdateDateColumn,
+} from 'typeorm';
+import { SalonAppointment } from './salon-appointment.entity';
+import { SalonBranch } from './salon-branch.entity';
+
+export enum SalonPaymentStatus {
+    UNPAID = 'UNPAID',
+    PAID = 'PAID',
+    REFUNDED = 'REFUNDED',
+}
+
+export enum SalonPaymentMethod {
+    CASH = 'CASH',
+    CARD = 'CARD',
+    ONLINE = 'ONLINE',
+}
+
+@Entity({ name: 'salon_payments' })
+export class SalonPayment {
+    @PrimaryGeneratedColumn('uuid')
+    id: string;
+
+    @ManyToOne(() => SalonAppointment, { nullable: false, onDelete: 'RESTRICT' })
+    @JoinColumn({ name: 'appointmentId' })
+    appointment: SalonAppointment;
+
+    @ManyToOne(() => SalonBranch, { nullable: false, onDelete: 'RESTRICT' })
+    @JoinColumn({ name: 'branchId' })
+    branch: SalonBranch;
+
+    @Column({ type: 'bigint' })
+    amount: string;
+
+    @Column({
+        type: 'enum',
+        enum: SalonPaymentMethod,
+        enumName: 'salon_payments_method_enum',
+        default: SalonPaymentMethod.CASH,
+    })
+    method: SalonPaymentMethod;
+
+    @Column({
+        type: 'enum',
+        enum: SalonPaymentStatus,
+        enumName: 'salon_payments_status_enum',
+        default: SalonPaymentStatus.UNPAID,
+    })
+    status: SalonPaymentStatus;
+
+    @CreateDateColumn({ type: 'timestamptz' })
+    createdAt: Date;
+
+    @UpdateDateColumn({ type: 'timestamptz' })
+    updatedAt: Date;
+}

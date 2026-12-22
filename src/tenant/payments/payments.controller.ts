@@ -20,11 +20,16 @@ import type { BranchAccess } from '../branches/branch-access';
 import { TENANT_GUARDS } from '../tenant-guards';
 import { CreateRefundDto, PaymentQueryDto } from './dto/payments.dto';
 import { PaymentsService } from './payments.service';
+import { isSalonDb } from '../salon/salon-db';
+import { SalonCatalogService } from '../salon/salon.service';
 
 @Controller('tenant/payments')
 @UseGuards(...TENANT_GUARDS)
 export class PaymentsController {
-    constructor(private readonly service: PaymentsService) {}
+    constructor(
+        private readonly service: PaymentsService,
+        private readonly salon: SalonCatalogService,
+    ) {}
 
     @Get()
     @RequirePermissions('PAYMENT_READ')
@@ -34,6 +39,7 @@ export class PaymentsController {
         @CurrentBranch(true) branch: Branch | undefined,
         @CurrentBranchAccess() access: BranchAccess,
     ) {
+        if (isSalonDb(db)) return this.salon.listPayments(db, access, branch);
         return this.service.list(db, q, { branch, access });
     }
 

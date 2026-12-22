@@ -1,5 +1,5 @@
 import { DataSource } from 'typeorm';
-import { Permission } from '../entities/permission.entity';
+import { Permission } from '../../entities/permission.entity';
 
 export const TENANT_PERMISSIONS = [
     { code: 'MENU_READ', name: 'View menu' },

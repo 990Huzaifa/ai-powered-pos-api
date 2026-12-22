@@ -202,6 +202,13 @@ export class PlatformService {
       throw new NotFoundException('Tenant not found');
     }
 
+    if (
+      tenant.status === TenantStatus.PROVISIONED &&
+      dto.industryType !== tenant.industryType
+    ) {
+      throw new BadRequestException('Industry cannot be changed after provisioning');
+    }
+
     tenant.industryType = dto.industryType;
     await this.tenantRepo.save(tenant);
     await this.recordAction(
@@ -442,6 +449,7 @@ export class PlatformService {
         dbUser,
         dbPass,
         dbName,
+        tenant.industryType,
       );
 
       await this.logRepo.save({
@@ -457,6 +465,7 @@ export class PlatformService {
         dbUser,
         dbPass,
         dbName,
+        tenant.industryType,
       );
 
       await this.logRepo.save({

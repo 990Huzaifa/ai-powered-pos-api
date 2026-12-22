@@ -83,6 +83,7 @@ export class TenantConnectionManager implements OnModuleDestroy {
   private async initializeConnection(tenantId: string): Promise<DataSource> {
     const dbConfig = await this.tenantDbConfigRepo.findOne({
       where: { tenant: { id: tenantId } },
+      relations: ['tenant'],
     });
 
     if (!dbConfig) {
@@ -97,6 +98,7 @@ export class TenantConnectionManager implements OnModuleDestroy {
       dbConfig.password,
       dbConfig.database,
       `tenant-${tenantId}`,
+      dbConfig.tenant?.industryType,
     );
 
     await dataSource.initialize();

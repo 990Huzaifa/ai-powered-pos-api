@@ -17,7 +17,7 @@ export class TenantDashboardController {
     constructor(private readonly service: TenantDashboardService) {}
 
     @Get('stats')
-    @RequirePermissions('ORDER_READ')
+    @RequirePermissions('ORDER_READ', 'APPOINTMENT_READ')
     stats(
         @TenantConnection() db: DataSource,
         @CurrentBranch(true) branch: Branch | undefined,

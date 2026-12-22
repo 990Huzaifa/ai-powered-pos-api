@@ -1,5 +1,5 @@
 import { DataSource } from 'typeorm';
-import { Restaurant } from '../entities/restaurant.entity';
+import { Restaurant } from '../../entities/restaurant.entity';
 import {
     allBranchUsers,
     assignUserToBranches,

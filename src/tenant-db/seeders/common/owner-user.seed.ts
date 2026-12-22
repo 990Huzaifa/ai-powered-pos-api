@@ -1,7 +1,7 @@
 import * as bcrypt from 'bcrypt';
 import { DataSource } from 'typeorm';
-import { Role } from '../entities/role.entity';
-import { User } from '../entities/user.entity';
+import { Role } from '../../entities/role.entity';
+import { User } from '../../entities/user.entity';
 
 export const DEFAULT_OWNER = {
     email: 'owner@tenant.local',

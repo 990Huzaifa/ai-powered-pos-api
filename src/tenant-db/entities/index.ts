@@ -39,11 +39,20 @@ import { VendorContact } from './vendor-contact.entity';
 import { WebhookEvent } from './webhook-event.entity';
 import { WhatsappAccount } from './whatsapp-account.entity';
 import { WhatsappTemplate } from './whatsapp-template.entity';
+import { Salon } from './salon.entity';
+import { SalonBranch } from './salon-branch.entity';
+import { SalonUserBranch } from './salon-user-branch.entity';
+import { SalonCustomer } from './salon-customer.entity';
+import { SalonServiceCategory } from './salon-service-category.entity';
+import { SalonService } from './salon-service.entity';
+import { SalonAppointment } from './salon-appointment.entity';
+import { SalonAppointmentItem } from './salon-appointment-item.entity';
+import { SalonAppointmentCounter } from './salon-appointment-counter.entity';
+import { SalonPayment } from './salon-payment.entity';
 
-export const tenantEntities = [
-    Permission,
-    Role,
-    User,
+export const commonEntities = [Permission, Role, User];
+
+export const restaurantEntities = [
     Restaurant,
     Branch,
     BranchMenuImage,
@@ -83,3 +92,19 @@ export const tenantEntities = [
     WebhookEvent,
     OutboxEvent,
 ];
+
+export const salonEntities = [
+    Salon,
+    SalonBranch,
+    SalonUserBranch,
+    SalonCustomer,
+    SalonServiceCategory,
+    SalonService,
+    SalonAppointment,
+    SalonAppointmentItem,
+    SalonAppointmentCounter,
+    SalonPayment,
+];
+export const clinicEntities: typeof salonEntities = [];
+
+export const tenantEntities = [...commonEntities, ...restaurantEntities];

@@ -4,8 +4,11 @@ import { DataSource, Repository } from 'typeorm';
 import { Subscription } from 'src/master-db/entities/subscription.entity';
 import { Branch } from 'src/tenant-db/entities/branch.entity';
 import { Restaurant } from 'src/tenant-db/entities/restaurant.entity';
+import { SalonBranch } from 'src/tenant-db/entities/salon-branch.entity';
+import { Salon } from 'src/tenant-db/entities/salon.entity';
 import { User } from 'src/tenant-db/entities/user.entity';
 import { WhatsappAccount } from 'src/tenant-db/entities/whatsapp-account.entity';
+import { isSalonDb } from '../salon/salon-db';
 
 const LABELS: Record<string, string> = {
     USER: 'Users',
@@ -38,11 +41,12 @@ export class TenantLimitsService {
             ],
         });
 
+        const salon = isSalonDb(db);
         const [brands, branches, users, whatsapp] = await Promise.all([
-            db.getRepository(Restaurant).count(),
-            db.getRepository(Branch).count(),
+            salon ? db.getRepository(Salon).count() : db.getRepository(Restaurant).count(),
+            salon ? db.getRepository(SalonBranch).count() : db.getRepository(Branch).count(),
             db.getRepository(User).count(),
-            db.getRepository(WhatsappAccount).count(),
+            salon ? Promise.resolve(0) : db.getRepository(WhatsappAccount).count(),
         ]);
 
         const usedByKey: Record<string, number | null> = {

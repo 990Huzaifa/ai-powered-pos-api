@@ -7,6 +7,11 @@ import { Plan, PlanLimit } from '../master-db/entities/plan.entity';
 import { Subscription, SubscriptionAddon } from '../master-db/entities/subscription.entity';
 import { Tenant } from '../master-db/entities/tenant.entity';
 import { TenantDbConfig } from '../master-db/entities/tenant-db-config.entity';
+import { TenantGeoPolicy } from '../master-db/entities/tenant-geo-policy.entity';
+import { TenantModule as TenantModuleEntity } from '../master-db/entities/tenant-modules.entity';
+import { TenantProfile } from '../master-db/entities/tenant-profile.entity';
+import { TenantSettings } from '../master-db/entities/tenant-settings.entity';
+import { TenantTheme } from '../master-db/entities/tenant-themes.entity';
 import { TenantRuntimeModule } from '../tenant-db/tenant-runtime.module';
 import { WhatsappModule } from '../whatsapp/whatsapp.module';
 import { TenantAuthController } from './auth/tenant-auth.controller';
@@ -37,6 +42,10 @@ import { WhatsappAccountsController } from './whatsapp/whatsapp-accounts.control
 import { WhatsappAccountsService } from './whatsapp/whatsapp-accounts.service';
 import { TenantLimitsController } from './limits/tenant-limits.controller';
 import { TenantLimitsService } from './limits/tenant-limits.service';
+import { TenantMasterController } from './master/tenant-master.controller';
+import { TenantMasterService } from './master/tenant-master.service';
+import { SalonController } from './salon/salon.controller';
+import { SalonCatalogService } from './salon/salon.service';
 
 @Module({
     imports: [
@@ -47,6 +56,11 @@ import { TenantLimitsService } from './limits/tenant-limits.service';
         TypeOrmModule.forFeature([
             Tenant,
             TenantDbConfig,
+            TenantProfile,
+            TenantSettings,
+            TenantTheme,
+            TenantGeoPolicy,
+            TenantModuleEntity,
             Plan,
             PlanLimit,
             Addon,
@@ -57,6 +71,8 @@ import { TenantLimitsService } from './limits/tenant-limits.service';
     controllers: [
         TenantAuthController,
         TenantLimitsController,
+        TenantMasterController,
+        SalonController,
         TenantDashboardController,
         RestaurantsController,
         BranchesController,
@@ -73,6 +89,8 @@ import { TenantLimitsService } from './limits/tenant-limits.service';
     providers: [
         TenantAuthService,
         TenantLimitsService,
+        TenantMasterService,
+        SalonCatalogService,
         TenantDashboardService,
         RestaurantsService,
         BranchesService,

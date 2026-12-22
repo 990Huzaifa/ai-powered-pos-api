@@ -8,39 +8,43 @@ import * as bcrypt from 'bcrypt';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { Branch } from 'src/tenant-db/entities/branch.entity';
 import { Role } from 'src/tenant-db/entities/role.entity';
+import { SalonBranch } from 'src/tenant-db/entities/salon-branch.entity';
+import { SalonUserBranch } from 'src/tenant-db/entities/salon-user-branch.entity';
 import { UserBranch } from 'src/tenant-db/entities/user-branch.entity';
 import { User } from 'src/tenant-db/entities/user.entity';
-import { isAllBranchRole } from '../branches/branch-access';
+import { getUserWithBranches, isAllBranchRole } from '../branches/branch-access';
+import { isSalonDb } from '../salon/salon-db';
 import { CreateStaffDto, UpdateStaffDto } from './dto/staff.dto';
 
-const toPublic = ({ passwordHash: _hash, userBranches, ...user }: User) => ({
-    ...user,
-    branches: (userBranches ?? [])
-        .filter((link) => link.branch)
-        .map((link) => ({
-            id: link.branch.id,
-            name: link.branch.name,
-            code: link.branch.code,
-            restaurantId: link.branch.restaurant?.id,
-            isDefault: link.isDefault,
-        })),
-});
-
-const USER_RELATIONS = [
-    'role',
-    'userBranches',
-    'userBranches.branch',
-    'userBranches.branch.restaurant',
-];
+const toPublic = (user: User) => {
+    const { passwordHash: _hash, userBranches, ...rest } = user;
+    return {
+        ...rest,
+        branches: (userBranches ?? [])
+            .filter((link) => link.branch)
+            .map((link) => ({
+                id: link.branch.id,
+                name: link.branch.name,
+                code: link.branch.code,
+                restaurantId:
+                    (link.branch as Branch).restaurant?.id ??
+                    (link.branch as unknown as SalonBranch).salon?.id,
+                isDefault: link.isDefault,
+            })),
+    };
+};
 
 @Injectable()
 export class StaffService {
     async list(db: DataSource) {
         const users = await db.getRepository(User).find({
-            relations: USER_RELATIONS,
+            relations: ['role'],
             order: { createdAt: 'ASC' },
         });
-        return users.map(toPublic);
+        const withBranches = await Promise.all(
+            users.map((user) => getUserWithBranches(db, user.id, false)),
+        );
+        return withBranches.filter(Boolean).map((user) => toPublic(user!));
     }
 
     async create(db: DataSource, dto: CreateStaffDto) {
@@ -51,7 +55,7 @@ export class StaffService {
         const role = await this.assignableRole(db, dto.roleCode);
 
         const id = await db.transaction(async (manager) => {
-            const branches = await this.resolveBranches(manager, dto.branchIds, role);
+            const branches = await this.resolveBranches(manager, db, dto.branchIds, role);
             const repo = manager.getRepository(User);
             const saved = await repo.save(
                 repo.create({
@@ -62,7 +66,7 @@ export class StaffService {
                     role,
                 }),
             );
-            await this.setBranches(manager, saved, branches);
+            await this.setBranches(manager, db, saved, branches);
             return saved.id;
         });
         return this.findPublic(db, id);
@@ -87,20 +91,18 @@ export class StaffService {
         if (dto.password) user.passwordHash = await bcrypt.hash(dto.password, 10);
 
         await db.transaction(async (manager) => {
-            let branches: Branch[] | null = null;
+            let branches: Array<Branch | SalonBranch> | null = null;
             if (dto.branchIds !== undefined) {
-                branches = await this.resolveBranches(manager, dto.branchIds, user.role);
+                branches = await this.resolveBranches(manager, db, dto.branchIds, user.role);
             } else if (
                 dto.roleCode &&
                 !isAllBranchRole(user.role.code) &&
-                !(await manager
-                    .getRepository(UserBranch)
-                    .exists({ where: { user: { id } } }))
+                !(await this.hasBranchLink(manager, db, id))
             ) {
                 throw new BadRequestException('Assign at least one branch');
             }
             await manager.getRepository(User).save(user);
-            if (branches) await this.setBranches(manager, user, branches);
+            if (branches) await this.setBranches(manager, db, user, branches);
         });
         return this.findPublic(db, id);
     }
@@ -113,21 +115,32 @@ export class StaffService {
     }
 
     private async findPublic(db: DataSource, id: string) {
-        const user = await db.getRepository(User).findOne({
-            where: { id },
-            relations: USER_RELATIONS,
-        });
+        const user = await getUserWithBranches(db, id, false);
         if (!user) throw new NotFoundException('User not found');
         return toPublic(user);
     }
 
-    /** Omitted ids = default branch of every restaurant. Owners/super admins may have none. */
+    private async hasBranchLink(manager: EntityManager, db: DataSource, userId: string) {
+        if (isSalonDb(db)) {
+            return manager.getRepository(SalonUserBranch).exists({
+                where: { user: { id: userId } },
+            });
+        }
+        return manager.getRepository(UserBranch).exists({
+            where: { user: { id: userId } },
+        });
+    }
+
     private async resolveBranches(
         manager: EntityManager,
+        db: DataSource,
         branchIds: string[] | undefined,
         role: Role,
-    ): Promise<Branch[]> {
-        const repo = manager.getRepository(Branch);
+    ): Promise<Array<Branch | SalonBranch>> {
+        const salon = isSalonDb(db);
+        const repo = salon
+            ? manager.getRepository(SalonBranch)
+            : manager.getRepository(Branch);
         if (branchIds === undefined) {
             const defaults = await repo.find({ where: { isDefault: true } });
             if (defaults.length === 0 && !isAllBranchRole(role.code)) {
@@ -144,17 +157,40 @@ export class StaffService {
         if (branches.length === 0 && !isAllBranchRole(role.code)) {
             throw new BadRequestException('Assign at least one branch');
         }
-        // keep requested order so the first one becomes the default
         return branchIds.map((id) => branches.find((b) => b.id === id)!);
     }
 
-    private async setBranches(manager: EntityManager, user: User, branches: Branch[]) {
+    private async setBranches(
+        manager: EntityManager,
+        db: DataSource,
+        user: User,
+        branches: Array<Branch | SalonBranch>,
+    ) {
+        if (isSalonDb(db)) {
+            const links = manager.getRepository(SalonUserBranch);
+            await links.delete({ user: { id: user.id } });
+            if (branches.length === 0) return;
+            await links.save(
+                branches.map((branch, index) =>
+                    links.create({
+                        user,
+                        branch: branch as SalonBranch,
+                        isDefault: index === 0,
+                    }),
+                ),
+            );
+            return;
+        }
         const links = manager.getRepository(UserBranch);
         await links.delete({ user: { id: user.id } });
         if (branches.length === 0) return;
         await links.save(
             branches.map((branch, index) =>
-                links.create({ user, branch, isDefault: index === 0 }),
+                links.create({
+                    user,
+                    branch: branch as Branch,
+                    isDefault: index === 0,
+                }),
             ),
         );
     }

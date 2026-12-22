@@ -3,6 +3,7 @@ import {
     Controller,
     Delete,
     Get,
+    NotFoundException,
     Param,
     ParseUUIDPipe,
     Post,
@@ -26,6 +27,10 @@ import {
 import { TENANT_GUARDS } from '../tenant-guards';
 import type { BranchAccess } from './branch-access';
 import { BranchesService } from './branches.service';
+import { isSalonDb } from '../salon/salon-db';
+import { SalonCatalogService } from '../salon/salon.service';
+import { toBranchView } from './branch-access';
+import { SalonBranch } from 'src/tenant-db/entities/salon-branch.entity';
 import {
     BranchQueryDto,
     CreateBranchDto,
@@ -35,25 +40,42 @@ import {
 @Controller('tenant/branches')
 @UseGuards(...TENANT_GUARDS)
 export class BranchesController {
-    constructor(private readonly service: BranchesService) {}
+    constructor(
+        private readonly service: BranchesService,
+        private readonly salon: SalonCatalogService,
+    ) {}
 
     @Get()
     @RequirePermissions('BRANCH_READ')
-    list(
+    async list(
         @TenantConnection() db: DataSource,
         @CurrentBranchAccess() access: BranchAccess,
         @Query() q: BranchQueryDto,
     ) {
+        if (isSalonDb(db)) {
+            const rows = await this.salon.listBranches(db, access, q.restaurantId);
+            return rows.map(toBranchView);
+        }
         return this.service.list(db, access, q.restaurantId);
     }
 
     @Post()
     @RequirePermissions('BRANCH_MANAGE')
-    create(
+    async create(
         @TenantConnection() db: DataSource,
         @Body() dto: CreateBranchDto,
         @Req() req: Request,
     ) {
+        if (isSalonDb(db)) {
+            const branch = await this.salon.createBranch(db, {
+                salonId: dto.restaurantId,
+                name: dto.name,
+                code: dto.code,
+                address: dto.address,
+                contactPhone: dto.contactPhone,
+            });
+            return toBranchView(branch);
+        }
         return this.service.create(
             db,
             dto,
@@ -102,22 +124,37 @@ export class BranchesController {
 
     @Get(':id')
     @RequirePermissions('BRANCH_READ')
-    get(
+    async get(
         @TenantConnection() db: DataSource,
         @CurrentBranchAccess() access: BranchAccess,
         @Param('id', ParseUUIDPipe) id: string,
     ) {
+        if (isSalonDb(db)) {
+            const rows = await this.salon.listBranches(db, access);
+            const branch = rows.find((row) => row.id === id);
+            if (!branch) throw new NotFoundException('Branch not found');
+            return toBranchView(branch);
+        }
         return this.service.get(db, access, id);
     }
 
     @Put(':id')
     @RequirePermissions('BRANCH_MANAGE')
-    update(
+    async update(
         @TenantConnection() db: DataSource,
         @CurrentBranchAccess() access: BranchAccess,
         @Param('id', ParseUUIDPipe) id: string,
         @Body() dto: UpdateBranchDto,
     ) {
+        if (isSalonDb(db)) {
+            const repo = db.getRepository(SalonBranch);
+            const branch = await repo.findOne({ where: { id }, relations: ['salon'] });
+            if (!branch) throw new NotFoundException('Branch not found');
+            if (dto.name) branch.name = dto.name;
+            if (dto.address !== undefined) branch.address = dto.address;
+            if (dto.contactPhone !== undefined) branch.contactPhone = dto.contactPhone;
+            return toBranchView(await repo.save(branch));
+        }
         return this.service.update(db, access, id, dto);
     }
 }

@@ -137,6 +137,7 @@ export class TenantMigrationService {
                 dbConfig.username,
                 dbConfig.password,
                 dbConfig.database,
+                tenant.industryType,
             );
 
             return {
@@ -223,6 +224,7 @@ export class TenantMigrationService {
                 dbConfig.username,
                 dbConfig.password,
                 dbConfig.database,
+                tenant.industryType,
             );
 
             return {

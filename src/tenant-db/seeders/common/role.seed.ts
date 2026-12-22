@@ -1,5 +1,5 @@
 import { DataSource } from 'typeorm';
-import { Role } from '../entities/role.entity';
+import { Role } from '../../entities/role.entity';
 
 export const TENANT_ROLES = [
     { code: 'SUPER_ADMIN', name: 'Super Admin' },

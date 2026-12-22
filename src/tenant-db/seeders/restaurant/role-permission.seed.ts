@@ -1,6 +1,6 @@
 import { DataSource, In } from 'typeorm';
-import { Permission } from '../entities/permission.entity';
-import { Role } from '../entities/role.entity';
+import { Permission } from '../../entities/permission.entity';
+import { Role } from '../../entities/role.entity';
 import { TENANT_PERMISSION_CODES } from './permission.seed';
 
 const ROLE_PERMISSION_MAP: Record<string, string[]> = {

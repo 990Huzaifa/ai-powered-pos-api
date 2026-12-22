@@ -12,6 +12,7 @@ import { PusherService } from 'src/common/pusher/pusher.service';
 import { Tenant, TenantStatus } from 'src/master-db/entities/tenant.entity';
 import { TenantDbConfig } from 'src/master-db/entities/tenant-db-config.entity';
 import { Branch } from 'src/tenant-db/entities/branch.entity';
+import { SalonBranch } from 'src/tenant-db/entities/salon-branch.entity';
 import { User } from 'src/tenant-db/entities/user.entity';
 import { TenantConnectionManager } from 'src/tenant-db/services/tenant-connection-manager.service';
 import {
@@ -110,6 +111,8 @@ export class TenantAuthService {
                 id: tenant.id,
                 code: tenant.code,
                 name: tenant.name,
+                email: tenant.email,
+                industryType: tenant.industryType,
                 status: tenant.status,
             },
             branches: branches.map(toBranchView),
@@ -152,13 +155,17 @@ export class TenantAuthService {
         const { branches, defaultId } = await listAccessibleBranches(db, user);
         const active = this.pickActive(branches, defaultId, claims.branchId, true);
 
+        const tenant = await this.tenantRepo.findOne({ where: { id: claims.tenantId } });
+
         return {
             ...this.publicUser(user),
             tenant: {
                 id: claims.tenantId,
-                code: claims.tenantCode,
-                name: claims.tenantName,
-                status: claims.tenantStatus,
+                code: tenant?.code ?? claims.tenantCode,
+                name: tenant?.name ?? claims.tenantName,
+                email: tenant?.email,
+                industryType: tenant?.industryType,
+                status: tenant?.status ?? claims.tenantStatus,
             },
             branches: branches.map(toBranchView),
             activeBranch: active ? toBranchView(active) : null,
@@ -181,11 +188,11 @@ export class TenantAuthService {
     }
 
     private pickActive(
-        branches: Branch[],
+        branches: Array<Branch | SalonBranch>,
         defaultId: string | null,
         requestedId?: string | null,
         lenient = false,
-    ): Branch | null {
+    ): Branch | SalonBranch | null {
         if (requestedId) {
             const match = branches.find((b) => b.id === requestedId);
             if (match) return match;
@@ -214,8 +221,8 @@ export class TenantAuthService {
     private issueToken(
         user: User,
         tenant: TokenTenant,
-        active: Branch | null,
-        allowed: Branch[],
+        active: Branch | SalonBranch | null,
+        allowed: Array<Branch | SalonBranch>,
     ) {
         return this.jwt.signAsync({
             sub: user.id,

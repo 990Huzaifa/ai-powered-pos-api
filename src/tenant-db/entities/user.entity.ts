@@ -4,12 +4,10 @@ import {
     Entity,
     JoinColumn,
     ManyToOne,
-    OneToMany,
     PrimaryGeneratedColumn,
     UpdateDateColumn,
 } from 'typeorm';
 import { Role } from './role.entity';
-import { UserBranch } from './user-branch.entity';
 
 @Entity({ name: 'users' })
 export class User {
@@ -35,8 +33,7 @@ export class User {
     @JoinColumn({ name: 'roleId' })
     role: Role;
 
-    @OneToMany(() => UserBranch, (userBranch) => userBranch.user)
-    userBranches: UserBranch[];
+    userBranches?: import('./user-branch.entity').UserBranch[];
 
     @CreateDateColumn({ type: 'timestamptz' })
     createdAt: Date;

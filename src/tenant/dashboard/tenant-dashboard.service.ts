@@ -6,10 +6,17 @@ import { Customer } from 'src/tenant-db/entities/customer.entity';
 import { MenuItem } from 'src/tenant-db/entities/menu-item.entity';
 import { Order } from 'src/tenant-db/entities/order.entity';
 import { BranchScope, scopeBranchIds } from '../branches/branch-access';
+import { isSalonDb } from '../salon/salon-db';
+import { SalonCatalogService } from '../salon/salon.service';
 
 @Injectable()
 export class TenantDashboardService {
+    constructor(private readonly salon: SalonCatalogService) {}
+
     async stats(db: DataSource, scope: BranchScope, requestedBranch?: string) {
+        if (isSalonDb(db)) {
+            return this.salon.dashboard(db, scope.access, scope.branch);
+        }
         const branchIds = scopeBranchIds(scope.branch, scope.access, requestedBranch);
         const branchWhere = branchIds ? { branch: { id: In(branchIds) } } : {};
         const accountWhere = branchIds

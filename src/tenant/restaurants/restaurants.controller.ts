@@ -18,15 +18,21 @@ import {
     UpdateRestaurantDto,
 } from './dto/restaurant.dto';
 import { RestaurantsService } from './restaurants.service';
+import { isSalonDb } from '../salon/salon-db';
+import { SalonCatalogService } from '../salon/salon.service';
 
 @Controller('tenant/restaurants')
 @UseGuards(...TENANT_GUARDS)
 export class RestaurantsController {
-    constructor(private readonly service: RestaurantsService) {}
+    constructor(
+        private readonly service: RestaurantsService,
+        private readonly salon: SalonCatalogService,
+    ) {}
 
     @Get()
-    @RequirePermissions('MENU_READ')
+    @RequirePermissions('MENU_READ', 'BRANCH_READ', 'SERVICE_READ')
     list(@TenantConnection() db: DataSource) {
+        if (isSalonDb(db)) return this.salon.listSalons(db);
         return this.service.list(db);
     }
 

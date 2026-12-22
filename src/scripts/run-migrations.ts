@@ -12,6 +12,7 @@ type TenantDbRow = {
   database: string;
   username: string;
   password: string;
+  industryType: string;
 };
 
 function migrationGlob(folder: string) {
@@ -50,7 +51,7 @@ async function runMasterMigrations() {
 
 async function runTenantMigrations(master: DataSource) {
   const configs = await master.query<TenantDbRow[]>(`
-    SELECT t.code, c.host, c.port, c.database, c.username, c.password
+    SELECT t.code, t."industryType", c.host, c.port, c.database, c.username, c.password
     FROM tenant_db_configs c
     INNER JOIN tenants t ON t.id = c."tenantId"
     WHERE t.status IN ('PROVISIONED', 'SUSPENDED')
@@ -66,6 +67,7 @@ async function runTenantMigrations(master: DataSource) {
       config.password,
       config.database,
       `migrate-${config.database}`,
+      config.industryType,
     );
 
     try {

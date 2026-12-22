@@ -1,0 +1,391 @@
+import {
+    BadRequestException,
+    Injectable,
+    NotFoundException,
+} from '@nestjs/common';
+import { DataSource, In } from 'typeorm';
+import { SalonAppointmentCounter } from 'src/tenant-db/entities/salon-appointment-counter.entity';
+import {
+    SalonAppointment,
+    SalonAppointmentStatus,
+} from 'src/tenant-db/entities/salon-appointment.entity';
+import { SalonAppointmentItem } from 'src/tenant-db/entities/salon-appointment-item.entity';
+import { SalonBranch } from 'src/tenant-db/entities/salon-branch.entity';
+import { SalonCustomer } from 'src/tenant-db/entities/salon-customer.entity';
+import {
+    SalonPayment,
+    SalonPaymentMethod,
+    SalonPaymentStatus,
+} from 'src/tenant-db/entities/salon-payment.entity';
+import { SalonServiceCategory } from 'src/tenant-db/entities/salon-service-category.entity';
+import { SalonService } from 'src/tenant-db/entities/salon-service.entity';
+import { Salon } from 'src/tenant-db/entities/salon.entity';
+import { User } from 'src/tenant-db/entities/user.entity';
+import { BranchStatus } from 'src/tenant-db/enums';
+import { BranchAccess, assertBranchAllowed, scopeBranchIds } from '../branches/branch-access';
+
+@Injectable()
+export class SalonCatalogService {
+    listSalons(db: DataSource) {
+        return db.getRepository(Salon).find({ order: { name: 'ASC' } });
+    }
+
+    async createSalon(db: DataSource, dto: { name: string; slug?: string; address?: string; contactPhone?: string }) {
+        const repo = db.getRepository(Salon);
+        const slug = (dto.slug || dto.name).trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        const salon = await repo.save(
+            repo.create({
+                name: dto.name.trim(),
+                slug,
+                address: dto.address ?? '',
+                contactPhone: dto.contactPhone ?? null,
+                isActive: true,
+            }),
+        );
+        const branchRepo = db.getRepository(SalonBranch);
+        await branchRepo.save(
+            branchRepo.create({
+                salon,
+                name: salon.name,
+                code: 'MAIN',
+                address: salon.address,
+                isDefault: true,
+            }),
+        );
+        const customerRepo = db.getRepository(SalonCustomer);
+        await customerRepo.save(
+            customerRepo.create({
+                salon,
+                displayName: 'Walk-in',
+                phone: 'walkin',
+                isWalkIn: true,
+            }),
+        );
+        return salon;
+    }
+
+    async listBranches(db: DataSource, access: BranchAccess, salonId?: string) {
+        const where: Record<string, unknown> = {};
+        if (salonId) where.salon = { id: salonId };
+        if (access.branchIds) where.id = In(access.branchIds);
+        return db.getRepository(SalonBranch).find({
+            where,
+            relations: ['salon'],
+            order: { name: 'ASC' },
+        });
+    }
+
+    async createBranch(
+        db: DataSource,
+        dto: { salonId: string; name: string; code: string; address?: string; contactPhone?: string },
+    ) {
+        const salon = await db.getRepository(Salon).findOne({ where: { id: dto.salonId } });
+        if (!salon) throw new NotFoundException('Salon not found');
+        const repo = db.getRepository(SalonBranch);
+        return repo.save(
+            repo.create({
+                salon,
+                name: dto.name.trim(),
+                code: dto.code.trim().toUpperCase(),
+                address: dto.address ?? '',
+                contactPhone: dto.contactPhone ?? null,
+                status: BranchStatus.ACTIVE,
+                isDefault: false,
+            }),
+        );
+    }
+
+    listCategories(db: DataSource, salonId?: string) {
+        return db.getRepository(SalonServiceCategory).find({
+            where: salonId ? { salon: { id: salonId } } : {},
+            relations: ['salon'],
+            order: { sortOrder: 'ASC', name: 'ASC' },
+        });
+    }
+
+    async createCategory(db: DataSource, dto: { salonId: string; name: string }) {
+        const salon = await db.getRepository(Salon).findOne({ where: { id: dto.salonId } });
+        if (!salon) throw new NotFoundException('Salon not found');
+        const repo = db.getRepository(SalonServiceCategory);
+        return repo.save(repo.create({ salon, name: dto.name.trim(), active: true }));
+    }
+
+    listServices(db: DataSource, salonId?: string) {
+        return db.getRepository(SalonService).find({
+            where: salonId ? { salon: { id: salonId } } : {},
+            relations: ['category', 'salon'],
+            order: { name: 'ASC' },
+        });
+    }
+
+    async createService(
+        db: DataSource,
+        dto: {
+            salonId: string;
+            categoryId: string;
+            name: string;
+            durationMinutes?: number;
+            price: string;
+            description?: string;
+        },
+    ) {
+        const salon = await db.getRepository(Salon).findOne({ where: { id: dto.salonId } });
+        const category = await db.getRepository(SalonServiceCategory).findOne({
+            where: { id: dto.categoryId },
+        });
+        if (!salon || !category) throw new NotFoundException('Salon or category not found');
+        const repo = db.getRepository(SalonService);
+        return repo.save(
+            repo.create({
+                salon,
+                category,
+                name: dto.name.trim(),
+                description: dto.description ?? null,
+                durationMinutes: dto.durationMinutes ?? 30,
+                price: dto.price,
+                active: true,
+            }),
+        );
+    }
+
+    async updateService(
+        db: DataSource,
+        id: string,
+        dto: Partial<{ name: string; durationMinutes: number; price: string; active: boolean; description: string }>,
+    ) {
+        const repo = db.getRepository(SalonService);
+        const service = await repo.findOne({ where: { id }, relations: ['category'] });
+        if (!service) throw new NotFoundException('Service not found');
+        Object.assign(service, dto);
+        return repo.save(service);
+    }
+
+    listCustomers(db: DataSource, salonId?: string, q?: string) {
+        const qb = db
+            .getRepository(SalonCustomer)
+            .createQueryBuilder('c')
+            .leftJoinAndSelect('c.salon', 'salon')
+            .orderBy('c.createdAt', 'DESC')
+            .take(200);
+        if (salonId) qb.andWhere('c.salonId = :salonId', { salonId });
+        if (q?.trim()) {
+            qb.andWhere('(c.displayName ILIKE :q OR c.phone ILIKE :q)', {
+                q: `%${q.trim()}%`,
+            });
+        }
+        return qb.getMany();
+    }
+
+    async createCustomer(
+        db: DataSource,
+        dto: { salonId: string; displayName: string; phone: string; email?: string },
+    ) {
+        const salon = await db.getRepository(Salon).findOne({ where: { id: dto.salonId } });
+        if (!salon) throw new NotFoundException('Salon not found');
+        const repo = db.getRepository(SalonCustomer);
+        return repo.save(
+            repo.create({
+                salon,
+                displayName: dto.displayName.trim(),
+                phone: dto.phone.trim(),
+                email: dto.email ?? null,
+                isWalkIn: false,
+            }),
+        );
+    }
+
+    async listAppointments(
+        db: DataSource,
+        access: BranchAccess,
+        branch: { id: string } | undefined,
+        salonId?: string,
+    ) {
+        const branchIds = scopeBranchIds(branch, access);
+        const qb = db
+            .getRepository(SalonAppointment)
+            .createQueryBuilder('a')
+            .leftJoinAndSelect('a.customer', 'customer')
+            .leftJoinAndSelect('a.branch', 'branch')
+            .leftJoinAndSelect('a.staffUser', 'staffUser')
+            .leftJoinAndSelect('a.items', 'items')
+            .orderBy('a.startsAt', 'DESC')
+            .take(200);
+        if (salonId) qb.andWhere('a.salonId = :salonId', { salonId });
+        if (branchIds) qb.andWhere('a.branchId IN (:...branchIds)', { branchIds });
+        return qb.getMany();
+    }
+
+    async createAppointment(
+        db: DataSource,
+        access: BranchAccess,
+        dto: {
+            salonId: string;
+            branchId: string;
+            customerId?: string;
+            staffUserId?: string;
+            startsAt?: string;
+            serviceIds: string[];
+            notes?: string;
+            payNow?: boolean;
+        },
+    ) {
+        assertBranchAllowed(access, dto.branchId);
+        if (!dto.serviceIds?.length) throw new BadRequestException('Select at least one service');
+
+        return db.transaction(async (manager) => {
+            const salon = await manager.getRepository(Salon).findOne({ where: { id: dto.salonId } });
+            const branch = await manager.getRepository(SalonBranch).findOne({
+                where: { id: dto.branchId },
+                relations: ['salon'],
+            });
+            if (!salon || !branch) throw new NotFoundException('Salon or branch not found');
+
+            let customer = dto.customerId
+                ? await manager.getRepository(SalonCustomer).findOne({ where: { id: dto.customerId } })
+                : await manager.getRepository(SalonCustomer).findOne({
+                      where: { salon: { id: salon.id }, isWalkIn: true },
+                  });
+            if (!customer) throw new NotFoundException('Customer not found');
+
+            const services = await manager.getRepository(SalonService).find({
+                where: { id: In(dto.serviceIds), active: true },
+            });
+            if (services.length !== dto.serviceIds.length) {
+                throw new BadRequestException('Invalid service');
+            }
+
+            const staffUser = dto.staffUserId
+                ? await manager.getRepository(User).findOne({ where: { id: dto.staffUserId } })
+                : null;
+
+            const duration = services.reduce((sum, s) => sum + s.durationMinutes, 0);
+            const total = services.reduce((sum, s) => sum + Number(s.price), 0);
+            const startsAt = dto.startsAt ? new Date(dto.startsAt) : new Date();
+            const endsAt = new Date(startsAt.getTime() + duration * 60000);
+
+            const counterRepo = manager.getRepository(SalonAppointmentCounter);
+            let counter = await counterRepo.findOne({ where: { branch: { id: branch.id } } });
+            if (!counter) {
+                counter = await counterRepo.save(counterRepo.create({ branch, nextNumber: '1' }));
+            }
+            const appointmentNumber = String(counter.nextNumber);
+            counter.nextNumber = String(Number(counter.nextNumber) + 1);
+            await counterRepo.save(counter);
+
+            const appointmentRepo = manager.getRepository(SalonAppointment);
+            const appointment = await appointmentRepo.save(
+                appointmentRepo.create({
+                    salon,
+                    branch,
+                    customer,
+                    staffUser,
+                    appointmentNumber,
+                    status: dto.payNow
+                        ? SalonAppointmentStatus.COMPLETED
+                        : SalonAppointmentStatus.BOOKED,
+                    startsAt,
+                    endsAt,
+                    total: String(total),
+                    notes: dto.notes ?? null,
+                }),
+            );
+
+            const itemRepo = manager.getRepository(SalonAppointmentItem);
+            await itemRepo.save(
+                services.map((service) =>
+                    itemRepo.create({
+                        appointment,
+                        service,
+                        name: service.name,
+                        durationMinutes: service.durationMinutes,
+                        price: service.price,
+                    }),
+                ),
+            );
+
+            const paymentRepo = manager.getRepository(SalonPayment);
+            await paymentRepo.save(
+                paymentRepo.create({
+                    appointment,
+                    branch,
+                    amount: String(total),
+                    method: SalonPaymentMethod.CASH,
+                    status: dto.payNow ? SalonPaymentStatus.PAID : SalonPaymentStatus.UNPAID,
+                }),
+            );
+
+            return appointmentRepo.findOne({
+                where: { id: appointment.id },
+                relations: ['customer', 'branch', 'staffUser', 'items'],
+            });
+        });
+    }
+
+    async updateAppointmentStatus(db: DataSource, id: string, status: SalonAppointmentStatus) {
+        const repo = db.getRepository(SalonAppointment);
+        const appointment = await repo.findOne({ where: { id } });
+        if (!appointment) throw new NotFoundException('Appointment not found');
+        appointment.status = status;
+        await repo.save(appointment);
+        if (status === SalonAppointmentStatus.COMPLETED) {
+            await db.getRepository(SalonPayment).update(
+                { appointment: { id } },
+                { status: SalonPaymentStatus.PAID },
+            );
+        }
+        return repo.findOne({
+            where: { id },
+            relations: ['customer', 'branch', 'staffUser', 'items'],
+        });
+    }
+
+    listPayments(db: DataSource, access: BranchAccess, branch?: { id: string }) {
+        const branchIds = scopeBranchIds(branch, access);
+        return db.getRepository(SalonPayment).find({
+            where: branchIds ? { branch: { id: In(branchIds) } } : {},
+            relations: ['appointment', 'appointment.customer', 'branch'],
+            order: { createdAt: 'DESC' },
+            take: 100,
+        });
+    }
+
+    async dashboard(db: DataSource, access: BranchAccess, branch?: { id: string }) {
+        const branchIds = scopeBranchIds(branch, access);
+        const start = new Date();
+        start.setHours(0, 0, 0, 0);
+        const qb = db.getRepository(SalonAppointment).createQueryBuilder('a');
+        if (branchIds) qb.andWhere('a.branchId IN (:...branchIds)', { branchIds });
+
+        const todayQb = qb.clone().andWhere('a.startsAt >= :start', { start });
+        const appointmentsToday = await todayQb.getCount();
+        const pending = await qb
+            .clone()
+            .andWhere('a.status IN (:...statuses)', {
+                statuses: [
+                    SalonAppointmentStatus.BOOKED,
+                    SalonAppointmentStatus.CONFIRMED,
+                    SalonAppointmentStatus.IN_PROGRESS,
+                ],
+            })
+            .getCount();
+        const revenue = await db
+            .getRepository(SalonPayment)
+            .createQueryBuilder('p')
+            .select('COALESCE(SUM(p.amount), 0)', 'sum')
+            .where('p.status = :paid', { paid: SalonPaymentStatus.PAID })
+            .andWhere('p.createdAt >= :start', { start })
+            .andWhere(branchIds ? 'p.branchId IN (:...branchIds)' : '1=1', {
+                branchIds: branchIds?.length ? branchIds : [null],
+            })
+            .getRawOne<{ sum: string }>();
+
+        return {
+            ordersToday: appointmentsToday,
+            ordersPending: pending,
+            revenueToday: String(revenue?.sum ?? '0'),
+            customersTotal: await db.getRepository(SalonCustomer).count(),
+            menuItemsActive: await db.getRepository(SalonService).count({ where: { active: true } }),
+            openConversations: 0,
+        };
+    }
+}

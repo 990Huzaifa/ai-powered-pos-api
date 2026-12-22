@@ -1,6 +1,6 @@
 import { DataSource } from 'typeorm';
-import { tenantEntities } from './entities';
-import { tenantMigrations } from './migrations';
+import { IndustryType } from '../master-db/entities/tenant.entity';
+import { getTenantEntities, getTenantMigrations } from './tenant-schema';
 
 export function createTenantDataSource(
     host: string,
@@ -9,6 +9,7 @@ export function createTenantDataSource(
     password: string,
     database: string,
     name?: string,
+    industry?: IndustryType | string | null,
 ) {
     return new DataSource({
         name: name ?? `tenant-${database}`,
@@ -18,8 +19,8 @@ export function createTenantDataSource(
         username,
         password,
         database,
-        entities: tenantEntities,
-        migrations: tenantMigrations,
+        entities: getTenantEntities(industry),
+        migrations: getTenantMigrations(industry),
         synchronize: false,
         migrationsTransactionMode: 'each',
     });
@@ -31,6 +32,7 @@ export function TenantDataSource(
     username: string,
     password: string,
     database: string,
+    industry?: IndustryType | string | null,
 ) {
     return createTenantDataSource(
         host,
@@ -39,5 +41,6 @@ export function TenantDataSource(
         password,
         database,
         `tenant-ops-${database}-${Date.now()}`,
+        industry,
     );
 }

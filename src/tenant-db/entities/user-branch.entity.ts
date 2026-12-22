@@ -18,7 +18,7 @@ export class UserBranch {
     @PrimaryGeneratedColumn('uuid')
     id: string;
 
-    @ManyToOne(() => User, (user) => user.userBranches, {
+    @ManyToOne(() => User, {
         nullable: false,
         onDelete: 'CASCADE',
     })

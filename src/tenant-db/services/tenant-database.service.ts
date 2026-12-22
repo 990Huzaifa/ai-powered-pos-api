@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { IndustryType } from 'src/master-db/entities/tenant.entity';
 import { runTenantSeeders as executeTenantSeeders } from '../seeders/run-tenant-seeders';
 import { TenantDataSource } from '../tenant-datasource.factory';
 
@@ -10,6 +11,7 @@ export class TenantDatabaseService {
         username: string,
         password: string,
         database: string,
+        industry?: IndustryType | string | null,
     ): Promise<string[]> {
         const dataSource = TenantDataSource(
             host,
@@ -17,6 +19,7 @@ export class TenantDatabaseService {
             username,
             password,
             database,
+            industry,
         );
 
         await dataSource.initialize();
@@ -36,6 +39,7 @@ export class TenantDatabaseService {
         username: string,
         password: string,
         database: string,
+        industry?: IndustryType | string | null,
     ): Promise<void> {
         const dataSource = TenantDataSource(
             host,
@@ -43,11 +47,12 @@ export class TenantDatabaseService {
             username,
             password,
             database,
+            industry,
         );
 
         await dataSource.initialize();
         try {
-            await executeTenantSeeders(dataSource);
+            await executeTenantSeeders(dataSource, industry);
         } finally {
             if (dataSource.isInitialized) {
                 await dataSource.destroy();
