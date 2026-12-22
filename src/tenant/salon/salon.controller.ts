@@ -1,6 +1,7 @@
 import {
     Body,
     Controller,
+    Delete,
     Get,
     Param,
     ParseUUIDPipe,
@@ -89,6 +90,12 @@ export class SalonController {
         return this.service.updateService(db, id, dto);
     }
 
+    @Delete('services/:id')
+    @RequirePermissions('SERVICE_WRITE')
+    deleteService(@TenantConnection() db: DataSource, @Param('id', ParseUUIDPipe) id: string) {
+        return this.service.deleteService(db, id);
+    }
+
     @Get('services/deals')
     @RequirePermissions('SERVICE_READ')
     listDeals(@TenantConnection() db: DataSource, @Query('salonId') salonId?: string) {
@@ -109,6 +116,30 @@ export class SalonController {
         },
     ) {
         return this.service.createDeal(db, dto);
+    }
+
+    @Patch('services/deals/:id')
+    @RequirePermissions('SERVICE_WRITE')
+    updateDeal(
+        @TenantConnection() db: DataSource,
+        @Param('id', ParseUUIDPipe) id: string,
+        @Body()
+        dto: {
+            name?: string;
+            price?: string;
+            description?: string;
+            active?: boolean;
+            available?: boolean;
+            items?: { serviceId: string; quantity: number }[];
+        },
+    ) {
+        return this.service.updateDeal(db, id, dto);
+    }
+
+    @Delete('services/deals/:id')
+    @RequirePermissions('SERVICE_WRITE')
+    deleteDeal(@TenantConnection() db: DataSource, @Param('id', ParseUUIDPipe) id: string) {
+        return this.service.deleteDeal(db, id);
     }
 
     @Get('appointments')
@@ -148,8 +179,20 @@ export class SalonController {
     updateAppointment(
         @TenantConnection() db: DataSource,
         @Param('id', ParseUUIDPipe) id: string,
-        @Body() dto: { status: SalonAppointmentStatus },
+        @Body()
+        dto: {
+            status?: SalonAppointmentStatus;
+            startsAt?: string;
+            notes?: string;
+            items?: { serviceId?: string; dealId?: string; quantity?: number }[];
+        },
     ) {
-        return this.service.updateAppointmentStatus(db, id, dto.status);
+        return this.service.updateAppointment(db, id, dto);
+    }
+
+    @Delete('appointments/:id')
+    @RequirePermissions('APPOINTMENT_MANAGE')
+    deleteAppointment(@TenantConnection() db: DataSource, @Param('id', ParseUUIDPipe) id: string) {
+        return this.service.deleteAppointment(db, id);
     }
 }
