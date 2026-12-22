@@ -15,6 +15,7 @@ import {
 } from '../tenant-db/enums';
 import { WhatsappOutboundService } from './whatsapp-outbound.service';
 import { InboxRealtimeService } from './inbox-realtime.service';
+import { WhatsappAiService } from './whatsapp-ai.service';
 
 @Injectable()
 export class OrderStatusNotifyService {
@@ -23,6 +24,7 @@ export class OrderStatusNotifyService {
     constructor(
         private readonly outbound: WhatsappOutboundService,
         private readonly realtime: InboxRealtimeService,
+        private readonly ai: WhatsappAiService,
     ) {}
 
     async notifyStatusChange(
@@ -65,14 +67,32 @@ export class OrderStatusNotifyService {
             return;
         }
 
-        const body = this.buildMessage(order, status, reason);
-        if (!body) return;
+        const template = this.buildMessage(order, status, reason);
+        if (!template) return;
 
         const target = await this.resolveTarget(db, order);
         if (!target) {
             this.logger.debug(`No WhatsApp target for order ${order.orderNumber}`);
             return;
         }
+
+        const previousText = target.conversation
+            ? (
+                  await db.getRepository(Message).findOne({
+                      where: {
+                          conversation: { id: target.conversation.id },
+                          direction: MessageDirection.INBOUND,
+                      },
+                      order: { createdAt: 'DESC' },
+                  })
+              )?.text ?? null
+            : null;
+        const body = await this.ai.composeReply({
+            industry: 'restaurant',
+            userMessage: previousText || `Order status is now ${status}`,
+            previousText,
+            operationalReply: template,
+        });
 
         const outboundId = await this.outbound.sendText({
             session: target.session,

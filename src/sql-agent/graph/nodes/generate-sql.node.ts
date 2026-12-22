@@ -1,0 +1,62 @@
+import { HumanMessage, SystemMessage } from '@langchain/core/messages';
+import { AiModelService } from '../../services/ai-model.service';
+import {
+  formatSqlAgentFailure,
+  getErrorMessage,
+} from '../../utils/format-failure';
+import { extractSql } from '../../utils/extract-sql';
+import {
+  POSTGRES_IDENTIFIER_RULES,
+  quoteSchemaIdentifiers,
+} from '../../utils/quote-schema-identifiers';
+import { scopePrompt } from '../../utils/customer-scope';
+import { SqlAgentState, SqlAgentStateUpdate } from '../sql-agent.state';
+
+export function createGenerateSqlNode(aiModelService: AiModelService) {
+  return async (state: SqlAgentState): Promise<SqlAgentStateUpdate> => {
+    try {
+      const model = aiModelService.getSqlModel();
+      const businessRule = scopePrompt(state);
+
+      const filteredSchema = state.schemaText ?? '';
+      const tables = state.selectedTables.length
+        ? state.selectedTables.join(', ')
+        : 'all tables';
+
+      const response = await model.invoke([
+        new SystemMessage(
+          `You write a single PostgreSQL SELECT (or WITH) query.
+Return ONLY the SQL query with no explanation or markdown unless wrapped in a single \`\`\`sql block.
+Rules: read-only, no semicolons, no comments, one statement only.
+Keep the query complete and as compact as possible; never cut off mid-literal.
+${POSTGRES_IDENTIFIER_RULES}
+${businessRule}
+Relevant tables: ${tables}`,
+        ),
+        new HumanMessage(
+          `Question: ${state.question}\n\nSchema:\n${filteredSchema}`,
+        ),
+      ]);
+
+      const generatedSql = quoteSchemaIdentifiers(
+        extractSql(response.content),
+        filteredSchema,
+      );
+      return {
+        generatedSql,
+        sqlValidationError: null,
+        executionError: null,
+        validatedSql: null,
+      };
+    } catch (error) {
+      const message = getErrorMessage(error, 'SQL generation AI call failed');
+      return {
+        status: 'failed',
+        answer: formatSqlAgentFailure(message, 'generate_sql'),
+        executionError: message,
+        generatedSql: null,
+        validatedSql: null,
+      };
+    }
+  };
+}

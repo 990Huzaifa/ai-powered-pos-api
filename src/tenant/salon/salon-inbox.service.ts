@@ -21,6 +21,7 @@ import {
     OutboxEventStatus,
 } from 'src/tenant-db/enums';
 import type { InboundContent } from 'src/whatsapp/draft-order.service';
+import type { ReplyContext } from 'src/whatsapp/whatsapp-ai.service';
 import { downloadFile } from 'src/whatsapp/waha.client';
 
 @Injectable()
@@ -33,7 +34,12 @@ export class SalonInboxService {
         dataSource: DataSource,
         account: SalonWhatsappAccount,
         content: InboundContent,
-    ): Promise<{ replyText: string; imageKeys: string[]; alreadySent: boolean }> {
+    ): Promise<{
+        replyText: string;
+        imageKeys: string[];
+        alreadySent: boolean;
+        context: ReplyContext;
+    }> {
         const replyDedupeKey = `whatsapp:reply:${content.providerMessageId}`;
 
         return dataSource.transaction(async (manager) => {
@@ -71,6 +77,13 @@ export class SalonInboxService {
                 await messages.save(message);
             }
 
+            const context: ReplyContext = {
+                industry: 'salon',
+                businessId: account.salon.id,
+                customerId: customer.id,
+                botPaused: conversation.botPaused,
+            };
+
             const existingOutbox = await outbox.findOne({ where: { dedupeKey: replyDedupeKey } });
             if (existingOutbox) {
                 const storedBody = existingOutbox.payload?.body;
@@ -79,6 +92,7 @@ export class SalonInboxService {
                         typeof storedBody === 'string' ? storedBody : 'Thanks, we already got that.',
                     imageKeys: [],
                     alreadySent: existingOutbox.status === OutboxEventStatus.SENT,
+                    context,
                 };
             }
 
@@ -105,8 +119,22 @@ export class SalonInboxService {
                 }),
             );
 
-            return { replyText, imageKeys: [], alreadySent: false };
+            return { replyText, imageKeys: [], alreadySent: false, context };
         });
+    }
+
+    async updateQueuedReply(
+        dataSource: DataSource,
+        providerMessageId: string,
+        body: string,
+    ): Promise<void> {
+        const outbox = dataSource.getRepository(OutboxEvent);
+        const event = await outbox.findOne({
+            where: { dedupeKey: `whatsapp:reply:${providerMessageId}` },
+        });
+        if (!event || event.status === OutboxEventStatus.SENT) return;
+        event.payload = { ...event.payload, body };
+        await outbox.save(event);
     }
 
     async markReplySent(

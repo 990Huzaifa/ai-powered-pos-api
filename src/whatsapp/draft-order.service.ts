@@ -48,6 +48,7 @@ import {
     matchMenuUtterance,
 } from './menu-match';
 import { downloadFile } from './waha.client';
+import type { ReplyContext } from './whatsapp-ai.service';
 
 export type InboundLocation = {
     latitude: number;
@@ -71,6 +72,8 @@ export type InboundContent = {
     timestamp: string | undefined;
     displayName: string | null;
     location?: InboundLocation | null;
+    /** Matcher-friendly rewrite of the customer's original text. */
+    flowText?: string | null;
 };
 
 type CartMeta = {
@@ -95,7 +98,12 @@ export class DraftOrderService {
         dataSource: DataSource,
         account: WhatsappAccount,
         content: InboundContent,
-    ): Promise<{ replyText: string; imageKeys: string[]; alreadySent: boolean }> {
+    ): Promise<{
+        replyText: string;
+        imageKeys: string[];
+        alreadySent: boolean;
+        context?: ReplyContext;
+    }> {
         if (isSalonDb(dataSource)) {
             const salonAccount = await dataSource.getRepository(SalonWhatsappAccount).findOne({
                 where: { id: account.id },
@@ -152,6 +160,13 @@ export class DraftOrderService {
                 await messages.save(message);
             }
 
+            const context: ReplyContext = {
+                industry: 'restaurant',
+                businessId: restaurantId,
+                customerId: customer.id,
+                botPaused: conversation.botPaused,
+            };
+
             const existingOutbox = await outbox.findOne({
                 where: { dedupeKey: replyDedupeKey },
             });
@@ -167,6 +182,7 @@ export class DraftOrderService {
                         ? storedKeys.filter((k): k is string => typeof k === 'string')
                         : [],
                     alreadySent: existingOutbox.status === OutboxEventStatus.SENT,
+                    context,
                 };
             }
 
@@ -174,7 +190,7 @@ export class DraftOrderService {
                 const replyText =
                     'A team member will reply here shortly. Thanks for your patience.';
                 await this.queueReply(outbox, message.id, replyDedupeKey, content.from, replyText);
-                return { replyText, imageKeys: [], alreadySent: false };
+                return { replyText, imageKeys: [], alreadySent: false, context };
             }
 
             const menu = await this.loadMenu(manager, restaurantId);
@@ -183,7 +199,9 @@ export class DraftOrderService {
                 account,
                 conversation,
                 customer,
-                content,
+                content: content.flowText
+                    ? { ...content, text: content.flowText }
+                    : content,
                 menu,
                 cart,
                 carts,
@@ -206,8 +224,28 @@ export class DraftOrderService {
                 replyText: turn.replyText,
                 imageKeys: turn.imageKeys,
                 alreadySent: false,
+                context,
             };
         });
+    }
+
+    async updateQueuedReply(
+        dataSource: DataSource,
+        providerMessageId: string,
+        body: string,
+    ): Promise<void> {
+        if (isSalonDb(dataSource)) {
+            return this.salonInbox.updateQueuedReply(dataSource, providerMessageId, body);
+        }
+        const outbox = dataSource.getRepository(OutboxEvent);
+        const event = await outbox.findOne({
+            where: { dedupeKey: `whatsapp:reply:${providerMessageId}` },
+        });
+        if (!event || event.status === OutboxEventStatus.SENT) {
+            return;
+        }
+        event.payload = { ...event.payload, body };
+        await outbox.save(event);
     }
 
     async markReplySent(

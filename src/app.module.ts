@@ -9,6 +9,7 @@ import { AppService } from './app.service';
 import { ScheduleModule } from '@nestjs/schedule';
 import { TenantModule } from './tenant/tenant.module';
 import { TenantRuntimeModule } from './tenant-db/tenant-runtime.module';
+import { SqlAgentModule } from './sql-agent/sql-agent.module';
 import { WhatsappModule } from './whatsapp/whatsapp.module';
 
 @Module({
@@ -21,6 +22,7 @@ import { WhatsappModule } from './whatsapp/whatsapp.module';
     PlatformModule,
     TenantModule,
     TenantRuntimeModule,
+    SqlAgentModule,
     WhatsappModule,
   ],
   controllers: [AppController],

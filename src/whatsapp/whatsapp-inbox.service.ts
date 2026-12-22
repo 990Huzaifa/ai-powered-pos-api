@@ -5,12 +5,13 @@ import { S3Service } from '../common/s3/s3.service';
 import { WhatsappQuarantineEvent } from '../master-db/entities/whatsapp-quarantine-event.entity';
 import { Message } from '../tenant-db/entities/message.entity';
 import { WebhookEvent } from '../tenant-db/entities/webhook-event.entity';
-import { WebhookEventStatus, WhatsappAccountStatus } from '../tenant-db/enums';
+import { MessageDirection, WebhookEventStatus, WhatsappAccountStatus } from '../tenant-db/enums';
 import { WhatsappAccount } from '../tenant-db/entities/whatsapp-account.entity';
 import { SalonWhatsappAccount } from '../tenant-db/entities/salon-whatsapp-account.entity';
 import { SalonMessage } from '../tenant-db/entities/salon-message.entity';
 import { isSalonDb } from '../tenant/salon/salon-db';
 import { DraftOrderService } from './draft-order.service';
+import { WhatsappAiService } from './whatsapp-ai.service';
 import { TranscriptionService } from './transcription.service';
 import {
     ResolvedWhatsappAccount,
@@ -76,6 +77,7 @@ export class WhatsappInboxService {
     constructor(
         private readonly resolver: WhatsappAccountResolver,
         private readonly drafts: DraftOrderService,
+        private readonly ai: WhatsappAiService,
         private readonly media: WhatsappMediaService,
         private readonly transcription: TranscriptionService,
         private readonly outbound: WhatsappOutboundService,
@@ -328,6 +330,21 @@ export class WhatsappInboxService {
             message as unknown as Record<string, unknown>,
         );
 
+        const inboundType = location ? 'location' : isAudio ? 'audio' : isImage ? 'image' : 'text';
+        const industry = isSalonDb(resolved.dataSource) ? 'salon' : 'restaurant';
+        const previousText = await this.previousInboundText(
+            resolved,
+            sender.phone || sender.waId || sender.replyTo,
+            message.id,
+        );
+        const understood = await this.ai.understand({
+            industry,
+            text,
+            type: inboundType,
+            previousText,
+        });
+        const flowText = this.ai.textForFlow(understood, text);
+
         const draft = await this.drafts.recordAndBuildReply(
             resolved.dataSource,
             resolved.account,
@@ -336,8 +353,9 @@ export class WhatsappInboxService {
                 from: sender.replyTo,
                 waId: sender.waId,
                 phone: sender.phone,
-                type: location ? 'location' : isAudio ? 'audio' : isImage ? 'image' : 'text',
+                type: inboundType,
                 text,
+                flowText,
                 mediaId: mediaUrl,
                 mediaMime: mimeType || null,
                 timestamp:
@@ -354,6 +372,20 @@ export class WhatsappInboxService {
 
         if (draft.alreadySent) {
             return;
+        }
+
+        const replyText = await this.ai.finishReply({
+            tenantId: resolved.tenantId,
+            context: draft.context,
+            originalText: text,
+            previousText,
+            understood,
+            operationalReply: draft.replyText,
+            imageCount: draft.imageKeys.length,
+        });
+        if (replyText !== draft.replyText) {
+            draft.replyText = replyText;
+            await this.drafts.updateQueuedReply(resolved.dataSource, message.id, replyText);
         }
 
         try {
@@ -464,6 +496,39 @@ export class WhatsappInboxService {
             throw error;
         }
         this.logger.warn(`Quarantined WhatsApp event ${job.dedupeKey} (${reason})`);
+    }
+
+    private async previousInboundText(
+        resolved: ResolvedWhatsappAccount,
+        customerKey: string,
+        currentProviderMessageId: string,
+    ): Promise<string | null> {
+        if (isSalonDb(resolved.dataSource)) {
+            const rows = await resolved.dataSource.getRepository(SalonMessage).find({
+                where: {
+                    direction: MessageDirection.INBOUND,
+                    conversation: { customer: { phone: customerKey.replace(/@c\.us$/i, '') } },
+                },
+                order: { createdAt: 'DESC' },
+                take: 5,
+            });
+            return (
+                rows.find((row) => row.providerMessageId !== currentProviderMessageId && row.text?.trim())
+                    ?.text ?? null
+            );
+        }
+        const rows = await resolved.dataSource.getRepository(Message).find({
+            where: {
+                direction: MessageDirection.INBOUND,
+                conversation: { customer: { waId: customerKey } },
+            },
+            order: { createdAt: 'DESC' },
+            take: 5,
+        });
+        return (
+            rows.find((row) => row.providerMessageId !== currentProviderMessageId && row.text?.trim())
+                ?.text ?? null
+        );
     }
 
     private isUniqueViolation(error: unknown): boolean {

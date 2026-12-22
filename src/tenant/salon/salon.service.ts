@@ -7,6 +7,7 @@ import {
 import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { S3Service } from 'src/common/s3/s3.service';
 import { WhatsappOutboundService } from 'src/whatsapp/whatsapp-outbound.service';
+import { WhatsappAiService } from 'src/whatsapp/whatsapp-ai.service';
 import { SalonAppointmentCounter } from 'src/tenant-db/entities/salon-appointment-counter.entity';
 import {
     SalonAppointment,
@@ -39,6 +40,7 @@ export class SalonCatalogService {
     constructor(
         private readonly s3: S3Service,
         private readonly outbound: WhatsappOutboundService,
+        private readonly ai: WhatsappAiService,
     ) {}
     listSalons(db: DataSource) {
         return db.getRepository(Salon).find({ order: { name: 'ASC' } });
@@ -831,10 +833,17 @@ export class SalonCatalogService {
         const details = this.branchHasBankDetails(branch)
             ? this.formatBankDetails(branch, payment.amount)
             : 'Please pay online and send the payment screenshot here.';
-        const body =
+        const template =
             `Appointment #${appointment.appointmentNumber} is booked.\n` +
             `Please pay online, then send the payment screenshot here.\n\n` +
             details;
+        const previousText = await this.lastCustomerText(db, customer.id);
+        const body = await this.ai.composeReply({
+            industry: 'salon',
+            userMessage: previousText || 'Appointment booked, online payment needed',
+            previousText,
+            operationalReply: template,
+        });
         await this.sendCustomerMessage(db, branch.id, customer, body, {
             kind: 'salon_payment_request',
             appointmentId: appointment.id,
@@ -856,17 +865,35 @@ export class SalonCatalogService {
         if (!customer || !branchId || customer.isWalkIn || !customer.phone || customer.phone === 'walkin') {
             return;
         }
+        const previousText = await this.lastCustomerText(db, customer.id);
+        const body = await this.ai.composeReply({
+            industry: 'salon',
+            userMessage: previousText || 'Payment received',
+            previousText,
+            operationalReply: `Payment received for appointment #${payment.appointment.appointmentNumber}. Thank you.`,
+        });
         await this.sendCustomerMessage(
             db,
             branchId,
             customer,
-            `Payment received for appointment #${payment.appointment.appointmentNumber}. Thank you.`,
+            body,
             {
                 kind: 'salon_payment_received',
                 appointmentId: payment.appointment.id,
                 paymentId: payment.id,
             },
         );
+    }
+
+    private async lastCustomerText(db: DataSource, customerId: string): Promise<string | null> {
+        const row = await db.getRepository(SalonMessage).findOne({
+            where: {
+                direction: MessageDirection.INBOUND,
+                conversation: { customer: { id: customerId } },
+            },
+            order: { createdAt: 'DESC' },
+        });
+        return row?.text?.trim() || null;
     }
 
     private async sendCustomerMessage(
