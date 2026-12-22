@@ -85,9 +85,19 @@ export class SalonController {
     updateService(
         @TenantConnection() db: DataSource,
         @Param('id', ParseUUIDPipe) id: string,
-        @Body() dto: Partial<{ name: string; durationMinutes: number; price: string; active: boolean }>,
+        @Body() dto: Partial<{ name: string; durationMinutes: number; price: string }>,
     ) {
         return this.service.updateService(db, id, dto);
+    }
+
+    @Patch('services/:id/active')
+    @RequirePermissions('SERVICE_TOGGLE')
+    toggleService(
+        @TenantConnection() db: DataSource,
+        @Param('id', ParseUUIDPipe) id: string,
+        @Body() dto: { active: boolean },
+    ) {
+        return this.service.updateService(db, id, { active: !!dto.active });
     }
 
     @Delete('services/:id')

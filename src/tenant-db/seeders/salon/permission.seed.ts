@@ -4,6 +4,7 @@ import { Permission } from '../../entities/permission.entity';
 export const SALON_PERMISSIONS = [
     { code: 'SERVICE_READ', name: 'View services' },
     { code: 'SERVICE_WRITE', name: 'Manage services' },
+    { code: 'SERVICE_TOGGLE', name: 'Activate or deactivate services' },
     { code: 'APPOINTMENT_READ', name: 'View appointments' },
     { code: 'APPOINTMENT_MANAGE', name: 'Manage appointments' },
     { code: 'PAYMENT_READ', name: 'View payments' },
