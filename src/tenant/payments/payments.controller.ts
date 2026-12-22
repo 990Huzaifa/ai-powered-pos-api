@@ -1,9 +1,11 @@
 import {
+    BadRequestException,
     Body,
     Controller,
     Get,
     Param,
     ParseUUIDPipe,
+    Patch,
     Post,
     Query,
     UseGuards,
@@ -22,6 +24,7 @@ import { CreateRefundDto, PaymentQueryDto } from './dto/payments.dto';
 import { PaymentsService } from './payments.service';
 import { isSalonDb } from '../salon/salon-db';
 import { SalonCatalogService } from '../salon/salon.service';
+import { SalonPaymentMethod, SalonPaymentStatus } from 'src/tenant-db/entities/salon-payment.entity';
 
 @Controller('tenant/payments')
 @UseGuards(...TENANT_GUARDS)
@@ -50,7 +53,22 @@ export class PaymentsController {
         @Param('id', ParseUUIDPipe) id: string,
         @CurrentBranchAccess() access: BranchAccess,
     ) {
+        if (isSalonDb(db)) return this.salon.getPayment(db, id, access);
         return this.service.get(db, id, access);
+    }
+
+    @Patch(':id')
+    @RequirePermissions('PAYMENT_MANAGE')
+    record(
+        @TenantConnection() db: DataSource,
+        @Param('id', ParseUUIDPipe) id: string,
+        @Body() dto: { status?: SalonPaymentStatus; method?: SalonPaymentMethod },
+        @CurrentBranchAccess() access: BranchAccess,
+    ) {
+        if (!isSalonDb(db)) {
+            throw new BadRequestException('Use order payment update');
+        }
+        return this.salon.recordPayment(db, id, dto, access);
     }
 
     @Post(':id/refunds')

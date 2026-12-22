@@ -12,6 +12,7 @@ import { SalonBranch } from './salon-branch.entity';
 
 export enum SalonPaymentStatus {
     UNPAID = 'UNPAID',
+    PENDING = 'PENDING',
     PAID = 'PAID',
     REFUNDED = 'REFUNDED',
 }
@@ -53,6 +54,18 @@ export class SalonPayment {
         default: SalonPaymentStatus.UNPAID,
     })
     status: SalonPaymentStatus;
+
+    @Column({ type: 'timestamptz', nullable: true })
+    paidAt: Date | null;
+
+    @Column({ type: 'varchar', nullable: true })
+    proofKey: string | null;
+
+    @Column({ type: 'varchar', nullable: true })
+    proofMime: string | null;
+
+    @Column({ type: 'timestamptz', nullable: true })
+    proofReceivedAt: Date | null;
 
     @CreateDateColumn({ type: 'timestamptz' })
     createdAt: Date;

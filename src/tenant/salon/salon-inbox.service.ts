@@ -1,10 +1,18 @@
-import { Injectable } from '@nestjs/common';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { randomUUID } from 'crypto';
+import { Injectable, Logger } from '@nestjs/common';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
+import { S3Service } from 'src/common/s3/s3.service';
 import { OutboxEvent } from 'src/tenant-db/entities/outbox-event.entity';
+import { SalonBranch } from 'src/tenant-db/entities/salon-branch.entity';
 import { SalonConversation } from 'src/tenant-db/entities/salon-conversation.entity';
 import { SalonCustomer } from 'src/tenant-db/entities/salon-customer.entity';
 import { SalonDeal } from 'src/tenant-db/entities/salon-deal.entity';
 import { SalonMessage } from 'src/tenant-db/entities/salon-message.entity';
+import {
+    SalonPayment,
+    SalonPaymentMethod,
+    SalonPaymentStatus,
+} from 'src/tenant-db/entities/salon-payment.entity';
 import { SalonService } from 'src/tenant-db/entities/salon-service.entity';
 import { SalonWhatsappAccount } from 'src/tenant-db/entities/salon-whatsapp-account.entity';
 import {
@@ -13,9 +21,14 @@ import {
     OutboxEventStatus,
 } from 'src/tenant-db/enums';
 import type { InboundContent } from 'src/whatsapp/draft-order.service';
+import { downloadFile } from 'src/whatsapp/waha.client';
 
 @Injectable()
 export class SalonInboxService {
+    private readonly logger = new Logger(SalonInboxService.name);
+
+    constructor(private readonly s3: S3Service) {}
+
     async recordAndBuildReply(
         dataSource: DataSource,
         account: SalonWhatsappAccount,
@@ -69,9 +82,12 @@ export class SalonInboxService {
                 };
             }
 
+            const paymentReply = conversation.botPaused
+                ? null
+                : await this.paymentReply(manager, account, customer, conversation, content, message);
             const replyText = conversation.botPaused
                 ? 'A team member will reply here shortly. Thanks for your patience.'
-                : await this.catalogReply(manager, account.salon.id);
+                : paymentReply ?? (await this.catalogReply(manager, account.salon.id));
 
             conversation.lastInboundAt = new Date();
             conversation.version += 1;
@@ -150,6 +166,95 @@ export class SalonInboxService {
         event.lastError = reason;
         event.nextAttemptAt = new Date(Date.now() + 60_000);
         await outbox.save(event);
+    }
+
+    private async paymentReply(
+        manager: EntityManager,
+        account: SalonWhatsappAccount,
+        customer: SalonCustomer,
+        conversation: SalonConversation,
+        content: InboundContent,
+        inbound: SalonMessage,
+    ) {
+        const payment = await manager.getRepository(SalonPayment).findOne({
+            where: {
+                method: SalonPaymentMethod.ONLINE,
+                status: In([SalonPaymentStatus.UNPAID, SalonPaymentStatus.PENDING]),
+                appointment: { customer: { id: customer.id } },
+            },
+            relations: ['appointment', 'branch'],
+            order: { createdAt: 'DESC' },
+        });
+        if (!payment?.appointment) {
+            if (conversation.state === ConversationState.AWAITING_PAYMENT) {
+                conversation.state = ConversationState.IDLE;
+            }
+            return null;
+        }
+
+        const branch =
+            payment.branch ??
+            (await manager.getRepository(SalonBranch).findOne({ where: { id: account.branch.id } }));
+        const details = this.formatBankDetails(branch, payment.amount);
+        const appointmentNo = payment.appointment.appointmentNumber;
+
+        if (content.type !== 'image' || !content.mediaId) {
+            conversation.state = ConversationState.AWAITING_PAYMENT;
+            return (
+                `Appointment #${appointmentNo} is waiting for payment.\n` +
+                `Please send the payment screenshot.\n\n` +
+                details
+            );
+        }
+
+        try {
+            const { bytes, mimeType } = await downloadFile(content.mediaId);
+            const mime = (content.mediaMime || mimeType || 'image/jpeg').split(';')[0].trim();
+            const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
+            const key = `payment-proofs/${payment.appointment.id}/${randomUUID()}.${ext}`;
+            await this.s3.uploadObject(key, bytes, mime);
+            payment.proofKey = key;
+            payment.proofMime = mime;
+            payment.proofReceivedAt = new Date();
+            payment.status = SalonPaymentStatus.PENDING;
+            await manager.getRepository(SalonPayment).save(payment);
+
+            inbound.type = 'image';
+            inbound.mediaKey = key;
+            inbound.text = inbound.text || 'Payment screenshot';
+            inbound.metadata = {
+                ...(inbound.metadata ?? {}),
+                paymentProof: true,
+                appointmentId: payment.appointment.id,
+                paymentId: payment.id,
+            };
+            await manager.getRepository(SalonMessage).save(inbound);
+        } catch (error) {
+            this.logger.warn(
+                `Salon payment screenshot save failed: ${
+                    error instanceof Error ? error.message : String(error)
+                }`,
+            );
+            return 'Could not save that screenshot. Please send the image again.';
+        }
+
+        conversation.state = ConversationState.IDLE;
+        return (
+            `Screenshot received for appointment #${appointmentNo}.\n` +
+            `We'll verify your payment and update you here.`
+        );
+    }
+
+    private formatBankDetails(branch: SalonBranch | null | undefined, amount: string) {
+        if (!branch) return `Amount: PKR ${(Number(amount) / 100).toFixed(2)}`;
+        const lines = ['Bank details:'];
+        if (branch.bankName?.trim()) lines.push(`Bank: ${branch.bankName.trim()}`);
+        if (branch.accountTitle?.trim()) lines.push(`Account title: ${branch.accountTitle.trim()}`);
+        if (branch.accountNumber?.trim()) lines.push(`Account #: ${branch.accountNumber.trim()}`);
+        if (branch.iban?.trim()) lines.push(`IBAN: ${branch.iban.trim()}`);
+        lines.push(`Amount: PKR ${(Number(amount) / 100).toFixed(2)}`);
+        if (branch.paymentNote?.trim()) lines.push(branch.paymentNote.trim());
+        return lines.join('\n');
     }
 
     private async catalogReply(manager: EntityManager, salonId: string) {

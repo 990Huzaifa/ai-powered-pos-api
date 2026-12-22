@@ -18,6 +18,7 @@ import {
 } from 'src/common/tenant/current-branch.decorator';
 import { TenantConnection } from 'src/common/tenant/tenant-connection.decorator';
 import { SalonAppointmentStatus } from 'src/tenant-db/entities/salon-appointment.entity';
+import { SalonPaymentMethod } from 'src/tenant-db/entities/salon-payment.entity';
 import type { BranchAccess } from '../branches/branch-access';
 import { TENANT_GUARDS } from '../tenant-guards';
 import { SalonCatalogService } from './salon.service';
@@ -179,9 +180,14 @@ export class SalonController {
             items?: { serviceId?: string; dealId?: string; quantity?: number }[];
             notes?: string;
             payNow?: boolean;
+            paymentMethod?: 'CASH' | 'ONLINE';
         },
     ) {
-        return this.service.createAppointment(db, access, dto);
+        return this.service.createAppointment(db, access, {
+            ...dto,
+            paymentMethod:
+                dto.paymentMethod === 'ONLINE' ? SalonPaymentMethod.ONLINE : SalonPaymentMethod.CASH,
+        });
     }
 
     @Patch('appointments/:id')

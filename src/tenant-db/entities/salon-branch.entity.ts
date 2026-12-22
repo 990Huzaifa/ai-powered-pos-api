@@ -33,6 +33,21 @@ export class SalonBranch {
     @Column({ type: 'varchar', nullable: true })
     contactPhone: string | null;
 
+    @Column({ type: 'varchar', nullable: true })
+    bankName: string | null;
+
+    @Column({ type: 'varchar', nullable: true })
+    accountTitle: string | null;
+
+    @Column({ type: 'varchar', nullable: true })
+    accountNumber: string | null;
+
+    @Column({ type: 'varchar', nullable: true })
+    iban: string | null;
+
+    @Column({ type: 'text', nullable: true })
+    paymentNote: string | null;
+
     @Column({
         type: 'enum',
         enum: BranchStatus,

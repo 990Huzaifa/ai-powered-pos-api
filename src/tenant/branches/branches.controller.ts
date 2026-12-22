@@ -73,6 +73,11 @@ export class BranchesController {
                 code: dto.code,
                 address: dto.address,
                 contactPhone: dto.contactPhone,
+                bankName: dto.bankName,
+                accountTitle: dto.accountTitle,
+                accountNumber: dto.accountNumber,
+                iban: dto.iban,
+                paymentNote: dto.paymentNote,
             });
             return toBranchView(branch);
         }
@@ -153,6 +158,11 @@ export class BranchesController {
             if (dto.name) branch.name = dto.name;
             if (dto.address !== undefined) branch.address = dto.address;
             if (dto.contactPhone !== undefined) branch.contactPhone = dto.contactPhone;
+            if (dto.bankName !== undefined) branch.bankName = dto.bankName?.trim() || null;
+            if (dto.accountTitle !== undefined) branch.accountTitle = dto.accountTitle?.trim() || null;
+            if (dto.accountNumber !== undefined) branch.accountNumber = dto.accountNumber?.trim() || null;
+            if (dto.iban !== undefined) branch.iban = dto.iban?.trim() || null;
+            if (dto.paymentNote !== undefined) branch.paymentNote = dto.paymentNote?.trim() || null;
             return toBranchView(await repo.save(branch));
         }
         return this.service.update(db, access, id, dto);

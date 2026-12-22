@@ -8,6 +8,7 @@ export const SALON_PERMISSIONS = [
     { code: 'APPOINTMENT_READ', name: 'View appointments' },
     { code: 'APPOINTMENT_MANAGE', name: 'Manage appointments' },
     { code: 'PAYMENT_READ', name: 'View payments' },
+    { code: 'PAYMENT_MANAGE', name: 'Record payments' },
     { code: 'PAYMENT_REFUND', name: 'Refund payments' },
     { code: 'STAFF_MANAGE', name: 'Manage staff' },
     { code: 'CUSTOMER_READ', name: 'View customers' },

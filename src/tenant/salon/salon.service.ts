@@ -1,9 +1,12 @@
 import {
     BadRequestException,
     Injectable,
+    Logger,
     NotFoundException,
 } from '@nestjs/common';
 import { DataSource, EntityManager, In, Repository } from 'typeorm';
+import { S3Service } from 'src/common/s3/s3.service';
+import { WhatsappOutboundService } from 'src/whatsapp/whatsapp-outbound.service';
 import { SalonAppointmentCounter } from 'src/tenant-db/entities/salon-appointment-counter.entity';
 import {
     SalonAppointment,
@@ -13,6 +16,8 @@ import { SalonAppointmentItem } from 'src/tenant-db/entities/salon-appointment-i
 import { SalonBranch } from 'src/tenant-db/entities/salon-branch.entity';
 import { SalonConversation } from 'src/tenant-db/entities/salon-conversation.entity';
 import { SalonCustomer } from 'src/tenant-db/entities/salon-customer.entity';
+import { SalonMessage } from 'src/tenant-db/entities/salon-message.entity';
+import { SalonWhatsappAccount } from 'src/tenant-db/entities/salon-whatsapp-account.entity';
 import { SalonDeal } from 'src/tenant-db/entities/salon-deal.entity';
 import { SalonDealItem } from 'src/tenant-db/entities/salon-deal-item.entity';
 import {
@@ -24,11 +29,17 @@ import { SalonServiceCategory } from 'src/tenant-db/entities/salon-service-categ
 import { SalonService } from 'src/tenant-db/entities/salon-service.entity';
 import { Salon } from 'src/tenant-db/entities/salon.entity';
 import { User } from 'src/tenant-db/entities/user.entity';
-import { BranchStatus, ConversationState } from 'src/tenant-db/enums';
+import { BranchStatus, ConversationState, MessageDirection, WhatsappAccountStatus } from 'src/tenant-db/enums';
 import { BranchAccess, assertBranchAllowed, scopeBranchIds } from '../branches/branch-access';
 
 @Injectable()
 export class SalonCatalogService {
+    private readonly logger = new Logger(SalonCatalogService.name);
+
+    constructor(
+        private readonly s3: S3Service,
+        private readonly outbound: WhatsappOutboundService,
+    ) {}
     listSalons(db: DataSource) {
         return db.getRepository(Salon).find({ order: { name: 'ASC' } });
     }
@@ -80,7 +91,18 @@ export class SalonCatalogService {
 
     async createBranch(
         db: DataSource,
-        dto: { salonId: string; name: string; code: string; address?: string; contactPhone?: string },
+        dto: {
+            salonId: string;
+            name: string;
+            code: string;
+            address?: string;
+            contactPhone?: string;
+            bankName?: string | null;
+            accountTitle?: string | null;
+            accountNumber?: string | null;
+            iban?: string | null;
+            paymentNote?: string | null;
+        },
     ) {
         const salon = await db.getRepository(Salon).findOne({ where: { id: dto.salonId } });
         if (!salon) throw new NotFoundException('Salon not found');
@@ -92,6 +114,11 @@ export class SalonCatalogService {
                 code: dto.code.trim().toUpperCase(),
                 address: dto.address ?? '',
                 contactPhone: dto.contactPhone ?? null,
+                bankName: dto.bankName?.trim() || null,
+                accountTitle: dto.accountTitle?.trim() || null,
+                accountNumber: dto.accountNumber?.trim() || null,
+                iban: dto.iban?.trim() || null,
+                paymentNote: dto.paymentNote?.trim() || null,
                 status: BranchStatus.ACTIVE,
                 isDefault: false,
             }),
@@ -383,7 +410,17 @@ export class SalonCatalogService {
             .take(200);
         if (salonId) qb.andWhere('a.salonId = :salonId', { salonId });
         if (branchIds) qb.andWhere('a.branchId IN (:...branchIds)', { branchIds });
-        return qb.getMany();
+        const rows = await qb.getMany();
+        if (!rows.length) return rows;
+        const payments = await db.getRepository(SalonPayment).find({
+            where: { appointment: { id: In(rows.map((row) => row.id)) } },
+            relations: ['appointment'],
+        });
+        const byAppointment = new Map(payments.map((payment) => [payment.appointment.id, payment]));
+        return rows.map((row) => ({
+            ...row,
+            payment: byAppointment.get(row.id) ?? null,
+        }));
     }
 
     async createAppointment(
@@ -399,13 +436,14 @@ export class SalonCatalogService {
             items?: { serviceId?: string; dealId?: string; quantity?: number }[];
             notes?: string;
             payNow?: boolean;
+            paymentMethod?: SalonPaymentMethod;
         },
     ) {
         assertBranchAllowed(access, dto.branchId);
         const lines = this.normalizeAppointmentLines(dto);
         if (!lines.length) throw new BadRequestException('Select at least one service');
 
-        return db.transaction(async (manager) => {
+        const created = await db.transaction(async (manager) => {
             const salon = await manager.getRepository(Salon).findOne({ where: { id: dto.salonId } });
             const branch = await manager.getRepository(SalonBranch).findOne({
                 where: { id: dto.branchId },
@@ -473,22 +511,39 @@ export class SalonCatalogService {
                 ),
             );
 
+            const method =
+                dto.paymentMethod === SalonPaymentMethod.ONLINE
+                    ? SalonPaymentMethod.ONLINE
+                    : SalonPaymentMethod.CASH;
+            const paidNow = Boolean(dto.payNow) && method === SalonPaymentMethod.CASH;
             const paymentRepo = manager.getRepository(SalonPayment);
-            await paymentRepo.save(
+            const payment = await paymentRepo.save(
                 paymentRepo.create({
                     appointment,
                     branch,
                     amount: String(total),
-                    method: SalonPaymentMethod.CASH,
-                    status: dto.payNow ? SalonPaymentStatus.PAID : SalonPaymentStatus.UNPAID,
+                    method,
+                    status: paidNow ? SalonPaymentStatus.PAID : SalonPaymentStatus.UNPAID,
+                    paidAt: paidNow ? new Date() : null,
                 }),
             );
 
-            return appointmentRepo.findOne({
+            const saved = await appointmentRepo.findOne({
                 where: { id: appointment.id },
                 relations: ['customer', 'branch', 'staffUser', 'items'],
             });
+            return { appointment: saved, payment, branch, customer };
         });
+
+        if (
+            created.payment.method === SalonPaymentMethod.ONLINE &&
+            created.payment.status !== SalonPaymentStatus.PAID &&
+            created.appointment
+        ) {
+            void this.notifyOnlinePayment(db, created.appointment, created.payment, created.branch);
+        }
+        if (!created.appointment) throw new NotFoundException('Appointment not found');
+        return { ...created.appointment, payment: created.payment };
     }
 
     async updateAppointment(
@@ -554,12 +609,6 @@ export class SalonCatalogService {
             }
 
             await repo.save(appointment);
-            if (appointment.status === SalonAppointmentStatus.COMPLETED) {
-                await manager.getRepository(SalonPayment).update(
-                    { appointment: { id } },
-                    { status: SalonPaymentStatus.PAID },
-                );
-            }
             return repo.findOne({
                 where: { id },
                 relations: ['customer', 'branch', 'staffUser', 'items', 'items.service', 'items.deal'],
@@ -577,14 +626,55 @@ export class SalonCatalogService {
         return { id, deleted: true };
     }
 
-    listPayments(db: DataSource, access: BranchAccess, branch?: { id: string }) {
+    async listPayments(db: DataSource, access: BranchAccess, branch?: { id: string }) {
         const branchIds = scopeBranchIds(branch, access);
-        return db.getRepository(SalonPayment).find({
+        const rows = await db.getRepository(SalonPayment).find({
             where: branchIds ? { branch: { id: In(branchIds) } } : {},
             relations: ['appointment', 'appointment.customer', 'branch'],
             order: { createdAt: 'DESC' },
             take: 100,
         });
+        return Promise.all(rows.map((row) => this.withProof(row)));
+    }
+
+    async getPayment(db: DataSource, id: string, access: BranchAccess) {
+        const payment = await db.getRepository(SalonPayment).findOne({
+            where: { id },
+            relations: ['appointment', 'appointment.customer', 'branch'],
+        });
+        if (!payment) throw new NotFoundException('Payment not found');
+        assertBranchAllowed(access, payment.branch?.id);
+        return this.withProof(payment);
+    }
+
+    async recordPayment(
+        db: DataSource,
+        id: string,
+        dto: { status?: SalonPaymentStatus; method?: SalonPaymentMethod },
+        access: BranchAccess,
+    ) {
+        if (dto.status && dto.status !== SalonPaymentStatus.PAID) {
+            throw new BadRequestException('Only PAID payment updates are allowed');
+        }
+        const payment = await db.getRepository(SalonPayment).findOne({
+            where: { id },
+            relations: ['appointment', 'appointment.customer', 'branch'],
+        });
+        if (!payment) throw new NotFoundException('Payment not found');
+        assertBranchAllowed(access, payment.branch?.id);
+        if (payment.status === SalonPaymentStatus.REFUNDED) {
+            throw new BadRequestException('Payment is already refunded');
+        }
+        if (dto.method === SalonPaymentMethod.CASH || dto.method === SalonPaymentMethod.ONLINE) {
+            payment.method = dto.method;
+        }
+        payment.status = SalonPaymentStatus.PAID;
+        payment.paidAt = payment.paidAt ?? new Date();
+        await db.getRepository(SalonPayment).save(payment);
+        if (payment.appointment) {
+            void this.notifyPaymentReceived(db, payment);
+        }
+        return this.withProof(payment);
     }
 
     async dashboard(db: DataSource, access: BranchAccess, branch?: { id: string }) {
@@ -700,5 +790,157 @@ export class SalonCatalogService {
             });
         }
         return booked;
+    }
+
+    private async withProof(payment: SalonPayment) {
+        let proofUrl: string | null = null;
+        if (payment.proofKey) {
+            try {
+                proofUrl = await this.s3.getPresignedGetObjectUrl(payment.proofKey, 60 * 60);
+            } catch {
+                proofUrl = null;
+            }
+        }
+        return { ...payment, proofUrl };
+    }
+
+    formatBankDetails(branch: SalonBranch, amount: string) {
+        const lines = ['Bank details:'];
+        if (branch.bankName?.trim()) lines.push(`Bank: ${branch.bankName.trim()}`);
+        if (branch.accountTitle?.trim()) lines.push(`Account title: ${branch.accountTitle.trim()}`);
+        if (branch.accountNumber?.trim()) lines.push(`Account #: ${branch.accountNumber.trim()}`);
+        if (branch.iban?.trim()) lines.push(`IBAN: ${branch.iban.trim()}`);
+        lines.push(`Amount: PKR ${(Number(amount) / 100).toFixed(2)}`);
+        if (branch.paymentNote?.trim()) lines.push(branch.paymentNote.trim());
+        return lines.join('\n');
+    }
+
+    branchHasBankDetails(branch: SalonBranch | null | undefined) {
+        if (!branch) return false;
+        return Boolean(branch.accountNumber?.trim() || branch.iban?.trim() || branch.accountTitle?.trim());
+    }
+
+    private async notifyOnlinePayment(
+        db: DataSource,
+        appointment: SalonAppointment,
+        payment: SalonPayment,
+        branch: SalonBranch,
+    ) {
+        const customer = appointment.customer;
+        if (!customer || customer.isWalkIn || !customer.phone || customer.phone === 'walkin') return;
+        const details = this.branchHasBankDetails(branch)
+            ? this.formatBankDetails(branch, payment.amount)
+            : 'Please pay online and send the payment screenshot here.';
+        const body =
+            `Appointment #${appointment.appointmentNumber} is booked.\n` +
+            `Please pay online, then send the payment screenshot here.\n\n` +
+            details;
+        await this.sendCustomerMessage(db, branch.id, customer, body, {
+            kind: 'salon_payment_request',
+            appointmentId: appointment.id,
+            paymentId: payment.id,
+        });
+        const conversation = await db.getRepository(SalonConversation).findOne({
+            where: { customer: { id: customer.id } },
+            order: { updatedAt: 'DESC' },
+        });
+        if (conversation) {
+            conversation.state = ConversationState.AWAITING_PAYMENT;
+            await db.getRepository(SalonConversation).save(conversation);
+        }
+    }
+
+    private async notifyPaymentReceived(db: DataSource, payment: SalonPayment) {
+        const customer = payment.appointment?.customer;
+        const branchId = payment.branch?.id;
+        if (!customer || !branchId || customer.isWalkIn || !customer.phone || customer.phone === 'walkin') {
+            return;
+        }
+        await this.sendCustomerMessage(
+            db,
+            branchId,
+            customer,
+            `Payment received for appointment #${payment.appointment.appointmentNumber}. Thank you.`,
+            {
+                kind: 'salon_payment_received',
+                appointmentId: payment.appointment.id,
+                paymentId: payment.id,
+            },
+        );
+    }
+
+    private async sendCustomerMessage(
+        db: DataSource,
+        branchId: string,
+        customer: SalonCustomer,
+        body: string,
+        metadata: Record<string, unknown>,
+    ) {
+        try {
+            const conversations = db.getRepository(SalonConversation);
+            let conversation =
+                (await conversations.findOne({
+                    where: {
+                        customer: { id: customer.id },
+                        whatsappAccount: { branch: { id: branchId } },
+                    },
+                    relations: ['whatsappAccount', 'customer'],
+                    order: { updatedAt: 'DESC' },
+                })) ??
+                (await conversations.findOne({
+                    where: { customer: { id: customer.id } },
+                    relations: ['whatsappAccount', 'customer'],
+                    order: { updatedAt: 'DESC' },
+                }));
+            let account = conversation?.whatsappAccount ?? null;
+            if (!account) {
+                account = await db.getRepository(SalonWhatsappAccount).findOne({
+                    where: [
+                        { branch: { id: branchId }, status: WhatsappAccountStatus.ACTIVE },
+                        { branch: { id: branchId } },
+                    ],
+                    order: { updatedAt: 'DESC' },
+                });
+            }
+            if (!account?.phoneNumberId) return;
+            const chatId = customer.phone.trim();
+            const outboundId = await this.outbound.sendText({
+                session: account.phoneNumberId,
+                to: chatId,
+                body,
+            });
+            if (!conversation) {
+                conversation = await conversations.save(
+                    conversations.create({
+                        whatsappAccount: account,
+                        customer,
+                        state: ConversationState.IDLE,
+                        botPaused: false,
+                    }),
+                );
+            }
+            if (!outboundId) return;
+            const messages = db.getRepository(SalonMessage);
+            const existing = await messages.findOne({ where: { providerMessageId: outboundId } });
+            if (existing) return;
+            await messages.save(
+                messages.create({
+                    conversation,
+                    whatsappAccount: account,
+                    providerMessageId: outboundId,
+                    direction: MessageDirection.OUTBOUND,
+                    type: 'text',
+                    text: body,
+                    status: 'sent',
+                    metadata,
+                }),
+            );
+        } catch (error) {
+            this.logger.warn(
+                `Salon payment WhatsApp notify failed: ${
+                    error instanceof Error ? error.message : String(error)
+                }`,
+            );
+        }
     }
 }
